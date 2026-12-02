@@ -166,6 +166,18 @@ a.topbarLink:hover {
   text-underline-offset: 3px;
 }
 
+/* 로그인한 사람의 이름. 링크가 아니므로 올려도 밑줄이 생기지 않는다.
+   좁은 화면에서는 감춘다 — 마이페이지·로그아웃·장바구니 세 개가 들어갈 자리가 먼저다. */
+.topbarUser {
+  cursor: default;
+}
+
+@media (max-width: 480px) {
+  .topbarUser {
+    display: none;
+  }
+}
+
 .cartLink {
   gap: 5px;
   font-weight: 600;

@@ -3,7 +3,10 @@ import { QueryProvider } from '@/app/providers';
 import '@/styles/globals.css';
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
+  // 주소의 앞머리(도메인)만 쓴다. QA 는 SITE_URL 이 https://hanseongge.com/qa 인데,
+  // 공유 이미지(opengraph-image)의 경로에는 basePath(/qa)가 이미 붙어 나온다. 경로까지
+  // 넣으면 /qa/qa/opengraph-image.png 가 되어 그림이 깨진다.
+  metadataBase: new URL(new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000').origin),
   title: {
     default: '한성금거래소',
     template: '%s | 한성금거래소',
