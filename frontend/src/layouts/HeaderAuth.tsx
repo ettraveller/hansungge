@@ -33,9 +33,12 @@ export function HeaderAuth() {
 
   return (
     <>
-      <Link href="/mypage">
+      {/* 이름은 누르는 자리가 아니다. 전에는 이름이 곧 마이페이지 링크였는데, 그것이
+          눌린다는 것을 알 길이 없었다. 「마이페이지」를 따로 둔다 (2026-12-02). */}
+      <span className={styles.topbarUser}>
         <strong>{user?.name ?? '고객'}</strong>님
-      </Link>
+      </span>
+      <Link href="/mypage">마이페이지</Link>
       <button
         type="button"
         className={styles.linkButton}
