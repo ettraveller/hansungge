@@ -1,5 +1,6 @@
 package com.hanseongge.domain.board.service;
 
+import com.hanseongge.global.util.SafeContent;
 import com.hanseongge.domain.board.dto.AdminPopupResponse;
 import com.hanseongge.domain.board.dto.PopupRequest;
 import com.hanseongge.domain.board.dto.PopupResponse;
@@ -53,8 +54,8 @@ public class PopupService {
         Popup popup = popupRepository.save(Popup.create(
                 request.name().trim(), request.kind(),
                 blankToNull(request.title()), blankToNull(request.body()),
-                blankToNull(request.imageKey()),
-                blankToNull(request.linkHref()), blankToNull(request.linkLabel()),
+                SafeContent.imageKeyOrNull(request.imageKey(), "팝업 이미지"),
+                SafeContent.linkHrefOrNull(request.linkHref(), "팝업 버튼 주소"), blankToNull(request.linkLabel()),
                 request.startsAt(), request.endsAt(),
                 request.active(), request.sort(), request.dismissible(), actor));
 
@@ -69,8 +70,8 @@ public class PopupService {
         popup.update(
                 request.name().trim(), request.kind(),
                 blankToNull(request.title()), blankToNull(request.body()),
-                blankToNull(request.imageKey()),
-                blankToNull(request.linkHref()), blankToNull(request.linkLabel()),
+                SafeContent.imageKeyOrNull(request.imageKey(), "팝업 이미지"),
+                SafeContent.linkHrefOrNull(request.linkHref(), "팝업 버튼 주소"), blankToNull(request.linkLabel()),
                 request.startsAt(), request.endsAt(),
                 request.active(), request.sort(), request.dismissible(), actor);
 

@@ -1,5 +1,6 @@
 package com.hanseongge.domain.board.service;
 
+import com.hanseongge.global.util.SafeContent;
 import com.hanseongge.domain.board.entity.Event;
 import com.hanseongge.domain.board.entity.EventEntry;
 import com.hanseongge.domain.board.repository.EventEntryRepository;
@@ -83,7 +84,8 @@ public class EventService {
                         OffsetDateTime startAt, OffsetDateTime endAt) {
         validatePeriod(startAt, endAt);
 
-        Event saved = eventRepository.save(Event.create(title, content, thumbnailKey, startAt, endAt));
+        Event saved = eventRepository.save(Event.create(title, content,
+                SafeContent.imageKeyOrNull(thumbnailKey, "이벤트 대표 이미지"), startAt, endAt));
         log.info("[EVENT] 등록 id={} 기간={}~{}", saved.getId(), startAt, endAt);
         return saved;
     }
@@ -99,7 +101,8 @@ public class EventService {
         Event event = find(id);
         AuditContext.before(snapshot(event));
 
-        event.update(title, content, thumbnailKey, startAt, endAt, active);
+        event.update(title, content,
+                SafeContent.imageKeyOrNull(thumbnailKey, "이벤트 대표 이미지"), startAt, endAt, active);
         return event;
     }
 

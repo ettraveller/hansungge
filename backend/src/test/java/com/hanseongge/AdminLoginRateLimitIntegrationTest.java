@@ -72,6 +72,22 @@ class AdminLoginRateLimitIntegrationTest extends EmbeddedPostgresSupport {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @DisplayName("주소를 퍼센트로 바꿔 적어도 같은 한도에 걸린다 — /logi%6e 는 /login 이다")
+    void encodedPathSharesTheLimit() throws Exception {
+        String ip = "198.51.100.10";
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(loginAttempt(ip));
+        }
+
+        mockMvc.perform(post(java.net.URI.create("/api/admin/auth/logi%6e"))
+                        .header("X-Forwarded-For", ip)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("loginId", "test_ratelimit", "password", "Whatever!123"))))
+                .andExpect(status().isTooManyRequests());
+    }
+
     private org.springframework.test.web.servlet.RequestBuilder loginAttempt(String ip) throws Exception {
         return post("/api/admin/auth/login")
                 .header("X-Forwarded-For", ip)

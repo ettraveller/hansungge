@@ -89,7 +89,7 @@ public class AuditLogService {
         try {
             JsonNode node = objectMapper.valueToTree(value);
             mask(node);
-            return objectMapper.writeValueAsString(node);
+            return withoutNul(objectMapper.writeValueAsString(node));
         } catch (Exception e) {
             log.warn("[AUDIT] 값 직렬화 실패. 해당 필드를 비웁니다. type={}", value.getClass().getName(), e);
             return null;
@@ -124,10 +124,49 @@ public class AuditLogService {
         return MASKED_KEY_PARTS.stream().anyMatch(lower::contains);
     }
 
+    /**
+     * JSON 글자에서 NUL(U+0000)을 지운다.
+     *
+     * <p>PostgreSQL 은 jsonb 안의 NUL 이스케이프(역슬래시 + u0000) 을 받지 않는다. 사유 칸에 그 글자 하나를
+     * 넣으면 감사로그 저장만 실패하고 — 실패는 위에서 삼키므로 — <b>작업은 되고 기록은
+     * 남지 않는다.</b> 기록을 지우려는 사람에게 가장 쉬운 길이다.
+     *
+     * <p>Jackson 은 NUL 을 여섯 글자 NUL 이스케이프(역슬래시 + u0000) 으로 적는다. 앞의 역슬래시 개수가
+     * 홀수일 때만 진짜 NUL 이다 (짝수면 역슬래시 글자 뒤에 온 그냥 "u0000" 이다).
+     */
+    static String withoutNul(String json) {
+        if (json == null || !json.contains("\\u0000")) {
+            return json;
+        }
+        StringBuilder out = new StringBuilder(json.length());
+        int i = 0;
+        while (i < json.length()) {
+            char c = json.charAt(i);
+            if (c != '\\') {
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (json.startsWith("\\u0000", i)) {
+                i += 6;            // NUL — 버린다
+            } else {
+                // 다른 이스케이프(역슬래시·따옴표·줄바꿈·유니코드)는 두 글자를 한 묶음으로 넘긴다.
+                out.append(c);
+                if (i + 1 < json.length()) {
+                    out.append(json.charAt(i + 1));
+                }
+                i += 2;
+            }
+        }
+        return out.toString();
+    }
+
+    /** 길이를 맞추고 NUL 을 지운다 — 글자 칸도 NUL 을 받지 않아 저장이 통째로 실패한다. */
     private String cut(String value, int max) {
         if (value == null) {
             return null;
         }
-        return value.length() <= max ? value : value.substring(0, max);
+        String clean = value.indexOf('\u0000') < 0 ? value : value.replace("\u0000", "");
+        return clean.length() <= max ? clean : clean.substring(0, max);
     }
 }

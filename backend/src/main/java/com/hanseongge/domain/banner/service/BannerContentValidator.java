@@ -255,6 +255,10 @@ public class BannerContentValidator {
         if (!value.startsWith("/") || value.startsWith("//") || value.length() > 500) {
             return null;
         }
+        // 브라우저는 역슬래시를 슬래시로 읽고(`/\남의집` = `//남의집`) 제어문자를 지운다.
+        if (value.indexOf('\\') >= 0 || value.chars().anyMatch(Character::isISOControl)) {
+            return null;
+        }
         return value;
     }
 

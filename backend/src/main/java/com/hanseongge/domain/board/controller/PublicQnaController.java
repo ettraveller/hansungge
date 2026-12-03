@@ -150,7 +150,7 @@ public class PublicQnaController {
     private PageResponse<QnaSummaryResponse> toSummaryPage(Page<Qna> page) {
         List<Qna> rows = page.getContent();
         Map<Long, String> names = qnaService.maskedAuthorNames(rows);
-        Map<Long, String> products = qnaService.productNames(rows);
+        Map<Long, String> products = qnaService.visibleProductNames(rows);
 
         return PageResponse.of(page, qna -> QnaSummaryResponse.of(
                 qna,
@@ -161,7 +161,7 @@ public class PublicQnaController {
     private QnaDetailResponse toDetail(Qna qna, Long viewerId) {
         List<Qna> one = List.of(qna);
         Map<Long, String> names = qnaService.maskedAuthorNames(one);
-        Map<Long, String> products = qnaService.productNames(one);
+        Map<Long, String> products = qnaService.visibleProductNames(one);
 
         return QnaDetailResponse.of(
                 qna,

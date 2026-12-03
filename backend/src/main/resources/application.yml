@@ -101,7 +101,9 @@ app:
     # 비어 있으면 local/test 한정으로 기동 시 1회용 랜덤 키를 만든다(WARN).
     # prod 는 application-prod.yml 에서 기본값 없이 선언되므로 미주입 시 기동 실패한다.
     secret: ${JWT_SECRET:}
-    issuer: hanseongge
+    # 토큰에 찍히고, 검증할 때 같은 값만 받는다. 환경마다 달라야 한다 —
+    # 같으면 QA 에서 받은 토큰이 운영에서도 통한다 (QA 는 JWT_ISSUER=hanseongge-qa).
+    issuer: ${JWT_ISSUER:hanseongge}
     admin-access-ttl-minutes: ${JWT_ADMIN_ACCESS_TTL_MINUTES:30}
     admin-refresh-ttl-hours: ${JWT_ADMIN_REFRESH_TTL_HOURS:8}
     # 회원은 관리자보다 Refresh 수명이 훨씬 길다. 쇼핑몰에서 매번 재로그인을 요구하면

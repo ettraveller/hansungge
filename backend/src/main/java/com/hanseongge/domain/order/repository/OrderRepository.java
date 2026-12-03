@@ -5,7 +5,9 @@ import com.hanseongge.domain.order.entity.OrderStatus;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,25 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long>, OrderRepositoryCustom {
 
     Optional<Order> findByOrderNo(String orderNo);
+
+    /**
+     * 상태를 바꾸려고 읽는다 — 그 행을 잠근다 (SELECT … FOR UPDATE).
+     *
+     * <p>결제 승인·취소·방치 주문 정리·입금 확인이 모두 "읽고, 상태를 보고, 바꾼다". 잠그지
+     * 않으면 둘이 같은 순간에 같은 주문을 읽어, 취소가 재고를 돌려준 주문이 곧이어
+     * 결제 완료로 덮인다 — 돈은 받았는데 그 물건은 남에게 다시 팔린다.
+     * 잠그면 뒤에 온 쪽이 앞의 결과를 보고 판단한다.
+     *
+     * <p>조회만 할 때는 쓰지 않는다. 트랜잭션 안에서만 뜻이 있다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Order o WHERE o.orderNo = :orderNo")
+    Optional<Order> findForUpdateByOrderNo(@Param("orderNo") String orderNo);
+
+    /** {@link #findForUpdateByOrderNo} 와 같다. id 로 찾는다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Order o WHERE o.id = :id")
+    Optional<Order> findForUpdateById(@Param("id") Long id);
 
     Page<Order> findByUserIdOrderByOrderedAtDescIdDesc(Long userId, Pageable pageable);
 

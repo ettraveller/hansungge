@@ -14,6 +14,7 @@ import { useCompleteSignUp, useSendSignUpEmailCode, userKeys } from '@/hooks/use
 import { useUserAuthStore } from '@/stores/useUserAuthStore';
 import { identityOutcome, pendingIdentity, type IdentityOutcome } from '@/utils/identityReturn';
 import { formatPhone } from '@/utils/format';
+import { isInternalPath } from '@/utils/internalPath';
 import { ApiError } from '@/types/api';
 import type { IdentityResult, User } from '@/types/user';
 import styles from '@/components/auth/auth.module.css';
@@ -99,7 +100,8 @@ export function IdentityCallbackView() {
 
   const finish = (to: string) => {
     identityOutcome.clear();
-    router.replace(to);
+    // 돌아갈 곳은 본인확인을 시작할 때 주소에서 받아 둔 값이다. 쓰기 직전에 다시 거른다.
+    router.replace(isInternalPath(to) ? to : '/');
   };
 
   if (error) {

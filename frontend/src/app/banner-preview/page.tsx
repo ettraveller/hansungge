@@ -15,7 +15,9 @@ import { TopBar } from '@/layouts/TopBar';
 import { buildNav } from '@/layouts/navigation';
 import styles from '@/layouts/ShopLayout.module.css';
 import { HomeView } from '@/views/HomeView';
+import { isInternalPath } from '@/utils/internalPath';
 import { loadHomeData } from '../(shop)/home-data';
+import { FrameOnly } from './FrameOnly';
 import { ScrollKeeper } from './ScrollKeeper';
 
 export const metadata: Metadata = {
@@ -65,7 +67,7 @@ function parseHrefs(value: string | undefined): string[] {
     } catch {
       return '';
     }
-    return href.startsWith('/') && !href.startsWith('//') ? href : '';
+    return isInternalPath(href) ? href : '';
   });
 }
 
@@ -208,7 +210,7 @@ export default async function BannerPreviewPage({
   const all = [...designs, ...banners];
 
   return (
-    <>
+    <FrameOnly>
       {theme && <style>{theme}</style>}
       <ScrollKeeper at={at} />
       <TopBar
@@ -232,6 +234,6 @@ export default async function BannerPreviewPage({
       <MobileTabBar />
 
       <SiteFooter info={footerInfo} />
-    </>
+    </FrameOnly>
   );
 }

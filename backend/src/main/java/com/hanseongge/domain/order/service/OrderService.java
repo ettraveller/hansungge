@@ -103,12 +103,14 @@ public class OrderService {
             // 바로 구매 — 장바구니를 읽지 않는다. 장바구니에 무엇이 담겨 있든 이 주문과
             // 무관하다. 상세에서 「바로 구매」를 몇 번 오가도 주문은 늘 이 한 품목이다.
             OrderCreateRequest.DirectItem direct = request.directItem();
+            lockOptions(direct.optionId() == null ? List.of() : List.of(direct.optionId()));
             priced = List.of(price(direct.productId(), direct.optionId(), direct.quantity()));
         } else {
             List<CartItem> cartItems = cartItemsOf(userId);
             if (cartItems.isEmpty()) {
                 throw new BusinessException(ErrorCode.ORDER_NOTHING_TO_ORDER);
             }
+            lockOptions(cartItems.stream().map(CartItem::getOptionId).toList());
             priced = new ArrayList<>(cartItems.size());
             for (CartItem cartItem : cartItems) {
                 priced.add(price(cartItem));
@@ -194,6 +196,16 @@ public class OrderService {
         if (product == null || option == null) {
             throw new BusinessException(ErrorCode.ORDER_ITEM_UNAVAILABLE);
         }
+        // 관리자가 내린 옵션은 팔지 않는다. 장바구니는 담을 때 거르지만 바로 구매는
+        // 옵션 id 를 그대로 받으므로, 주문을 만드는 이 자리에서 다시 본다.
+        if (!option.isActive()) {
+            throw new BusinessException(ErrorCode.ORDER_ITEM_UNAVAILABLE);
+        }
+        // 상품별 구매 상한 — 바로 구매는 장바구니의 검사를 지나지 않는다.
+        if (product.getMaxQty() != null && quantity > product.getMaxQty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "이 상품은 최대 " + product.getMaxQty() + "개까지 주문할 수 있습니다.");
+        }
 
         PriceQuote quote = priceCalculationService.quote(product.getId(), option.getId());
         if (!quote.status().isOrderable() || quote.finalUnitPrice() == null) {
@@ -207,6 +219,19 @@ public class OrderService {
     }
 
     private record Priced(Product product, ProductOption option, PriceQuote quote, int quantity) {
+    }
+
+    /**
+     * 재고를 볼 옵션들을 먼저 잠근다. 이 뒤에 읽는 재고는 트랜잭션이 끝날 때까지 남이 못 바꾼다.
+     *
+     * <p>잠그지 않으면 마지막 하나를 두 주문이 동시에 읽고 둘 다 "남았다"고 본다.
+     * 순서는 저장소가 id 순으로 맞춘다 ({@code findForUpdateByIdIn}).
+     */
+    private void lockOptions(List<Long> optionIds) {
+        List<Long> ids = optionIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (!ids.isEmpty()) {
+            optionRepository.findForUpdateByIdIn(ids);
+        }
     }
 
     // =================================================================
@@ -354,10 +379,25 @@ public class OrderService {
                 .collect(Collectors.toMap(Product::getId, Product::getThumbnailKey));
     }
 
-    /** 결제가 함께 쓰는 조회. 남의 주문이면 404 다. */
+    /** 조회용. 남의 주문이면 404 다. 상태를 바꿀 때는 {@link #requireOrderForUpdate} 를 쓴다. */
     @Transactional(readOnly = true)
     public Order requireOrder(Long userId, String orderNo) {
         Order order = orderRepository.findByOrderNo(orderNo)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
+        order.requireOwnedBy(userId);
+        return order;
+    }
+
+    /**
+     * 상태를 바꾸려고 읽는다 — 주문 행을 잠근다. 결제·취소가 함께 쓴다.
+     *
+     * <p>결제 승인과 취소가 같은 순간에 같은 주문을 읽으면, 취소가 재고를 돌려준 뒤에
+     * 승인이 「결제 완료」로 덮는다. 잠가 두면 뒤에 온 쪽이 앞의 결과를 보고 멈춘다.
+     * 이유는 {@code OrderRepository.findForUpdateByOrderNo} 주석 참조.
+     */
+    @Transactional
+    public Order requireOrderForUpdate(Long userId, String orderNo) {
+        Order order = orderRepository.findForUpdateByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
         order.requireOwnedBy(userId);
         return order;
@@ -370,7 +410,7 @@ public class OrderService {
     /** 결제 전 주문을 고객이 스스로 취소한다. 가져갔던 재고를 돌려준다. */
     @Transactional
     public OrderResponse cancel(Long userId, String orderNo) {
-        Order order = requireOrder(userId, orderNo);
+        Order order = requireOrderForUpdate(userId, orderNo);
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
 
         order.cancel();
@@ -388,6 +428,8 @@ public class OrderService {
      */
     @Transactional
     public void restoreStock(List<OrderItem> items) {
+        // 돌려줄 옵션을 먼저 잠근다. 같은 순간의 주문(차감)과 겹치면 한쪽이 지워진다.
+        lockOptions(items.stream().map(OrderItem::getOptionId).toList());
         for (OrderItem item : items) {
             if (item.getOptionId() == null) {
                 log.warn("[ORDER] 옵션 id 가 없어 재고를 돌려주지 못했습니다. orderItemId={}", item.getId());
