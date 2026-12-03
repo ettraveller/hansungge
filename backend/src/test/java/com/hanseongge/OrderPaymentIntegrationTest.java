@@ -808,6 +808,142 @@ class OrderPaymentIntegrationTest extends EmbeddedPostgresSupport {
                 minutes, orderNo);
     }
 
+    // =================================================================
+    // 무통장 주문은 결제창으로 내지 못한다 (2026-12-03)
+    //
+    // 카드 금지 품목 검사가 주문 생성에만 있으면, 무통장으로 만든 주문번호를 들고
+    // 결제창으로 가는 것만으로 순금이 카드로 결제된다.
+    // =================================================================
+
+    @Test
+    @DisplayName("무통장 주문은 결제창을 띄우지 못한다 — 「결제하기」도 보이지 않는다")
+    void bankTransferOrderCannotOpenGateway() throws Exception {
+        seedBankAccount();
+        long gold24k = seedProduct("GOLD_24K", "FIXED", "500000");
+        onlyInCart(gold24k, 1);
+        JsonNode order = read(createOrderRaw("BANK_TRANSFER", "김영희"));
+        String orderNo = order.get("orderNo").asText();
+
+        assertThat(order.get("payable").asBoolean()).isFalse();
+
+        MvcResult ready = mockMvc.perform(post("/api/v1/payments/" + orderNo + "/ready")
+                .header("Authorization", "Bearer " + accessToken)).andReturn();
+        assertThat(ready.getResponse().getStatus()).isEqualTo(409);
+        assertThat(read(ready).get("code").asText()).isEqualTo("ORDER_BANK_TRANSFER_ONLY");
+        assertThat(statusOf(orderNo)).isEqualTo("ORDER_CREATED");
+    }
+
+    @Test
+    @DisplayName("무통장 주문은 승인도 요청하지 않는다 — 토스를 부르기 전에 멈춘다")
+    void bankTransferOrderCannotBeConfirmedByCard() throws Exception {
+        seedBankAccount();
+        long gold24k = seedProduct("GOLD_24K", "FIXED", "500000");
+        onlyInCart(gold24k, 1);
+        String orderNo = read(createOrderRaw("BANK_TRANSFER", "김영희")).get("orderNo").asText();
+        givenTossApproves(orderNo, "500000");
+
+        MvcResult result = confirmRaw(orderNo, "pk_bank");
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(statusOf(orderNo)).isEqualTo("ORDER_CREATED");
+        org.mockito.Mockito.verify(toss, org.mockito.Mockito.never()).confirm(anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("무통장 주문에 웹훅 승인이 와도 결제 완료로 넘기지 않는다")
+    void bankTransferOrderIgnoresGatewayWebhook() throws Exception {
+        seedBankAccount();
+        long gold24k = seedProduct("GOLD_24K", "FIXED", "500000");
+        onlyInCart(gold24k, 1);
+        String orderNo = read(createOrderRaw("BANK_TRANSFER", "김영희")).get("orderNo").asText();
+
+        when(toss.lookup("pk_bank_web")).thenReturn(doneOf(orderNo, "500000"));
+        webhook("pk_bank_web");
+
+        assertThat(statusOf(orderNo)).isEqualTo("ORDER_CREATED");
+    }
+
+    @Test
+    @DisplayName("취소된 주문은 승인을 요청하지 않는다 — 돈이 먼저 빠져나가지 않게")
+    void cancelledOrderIsNotSentToGateway() throws Exception {
+        addToCart(optionId, 1);
+        String orderNo = read(createOrder()).get("orderNo").asText();
+        mockMvc.perform(post("/api/v1/orders/" + orderNo + "/cancel")
+                .header("Authorization", "Bearer " + accessToken)).andReturn();
+        assertThat(statusOf(orderNo)).isEqualTo("CANCELLED");
+        givenTossApproves(orderNo, "100000");
+
+        MvcResult result = mockMvc.perform(post("/api/v1/payments/confirm")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "orderNo", orderNo, "paymentKey", "pk_late"))))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(statusOf(orderNo)).isEqualTo("CANCELLED");
+        org.mockito.Mockito.verify(toss, org.mockito.Mockito.never()).confirm(anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("내린 옵션은 바로 구매로도 주문되지 않는다")
+    void inactiveOptionCannotBeOrderedDirectly() throws Exception {
+        long option = seedProduct("GOLD_18K", "FIXED", "500000");
+        long product = productIdOf(option);
+        jdbc.update("UPDATE product_options SET active = FALSE WHERE id = ?", option);
+
+        MvcResult result = createDirectOrderRaw(product, option, 1);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(stockOf(option)).isEqualTo(10);
+        assertThat(count("orders")).isZero();
+    }
+
+    @Test
+    @DisplayName("바로 구매도 상품별 구매 상한을 지킨다")
+    void directOrderKeepsMaxQuantity() throws Exception {
+        long option = seedProduct("GOLD_18K", "FIXED", "500000");
+        long product = productIdOf(option);
+        jdbc.update("UPDATE products SET max_qty = 2 WHERE id = ?", product);
+
+        assertThat(createDirectOrderRaw(product, option, 3).getResponse().getStatus()).isEqualTo(400);
+        assertThat(createDirectOrderRaw(product, option, 2).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("마지막 하나를 동시에 주문해도 한 사람만 산다 — 재고가 음수로 가거나 둘 다 통과하지 않는다")
+    void lastUnitIsSoldOnce() throws Exception {
+        long option = seedProduct("GOLD_18K", "FIXED", "500000");
+        long product = productIdOf(option);
+        jdbc.update("UPDATE product_options SET stock = 1 WHERE id = ?", option);
+
+        int buyers = 6;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(buyers);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < buyers; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return createDirectOrderRaw(product, option, 1).getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+
+            int ok = 0;
+            for (java.util.concurrent.Future<Integer> result : results) {
+                if (result.get(60, java.util.concurrent.TimeUnit.SECONDS) == 200) {
+                    ok++;
+                }
+            }
+            assertThat(ok).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(stockOf(option)).isZero();
+        assertThat(count("orders")).isEqualTo(1);
+    }
+
     private MvcResult webhook(String paymentKey) throws Exception {
         return mockMvc.perform(post("/api/v1/payments/webhook/toss")
                         .contentType(MediaType.APPLICATION_JSON)

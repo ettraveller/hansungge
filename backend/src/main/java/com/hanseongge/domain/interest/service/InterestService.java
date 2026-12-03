@@ -187,6 +187,11 @@ public class InterestService {
                 // FK 가 걸려 있어 보통은 없지만, 방어적으로 건너뛴다.
                 continue;
             }
+            if (!product.isVisible()) {
+                // 찜한 뒤에 내린 상품이다. 상품 화면이 404 로 답하는 것을 여기서 이름·사진으로
+                // 보여 주면 「숨긴 상품은 존재를 알리지 않는다」가 깨진다.
+                continue;
+            }
             PriceQuote quote = priceCalculationService.quote(product.getId(), null);
             boolean multipleOptions = optionRepository.countByProductIdAndActiveTrue(product.getId()) > 1;
             out.add(ProductSummaryResponse.of(product, quote, multipleOptions));
@@ -195,7 +200,10 @@ public class InterestService {
     }
 
     private void requireProduct(Long productId) {
-        if (!productRepository.existsById(productId)) {
+        // 있는지만 보면, 번호를 하나씩 넣어 숨긴 상품의 이름과 사진을 찜 목록으로 읽어 낼 수 있다.
+        // 상품 화면과 같은 기준으로 본다 — 보이지 않는 상품은 없는 상품이다.
+        boolean visible = productRepository.findById(productId).map(Product::isVisible).orElse(false);
+        if (!visible) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
         }
     }

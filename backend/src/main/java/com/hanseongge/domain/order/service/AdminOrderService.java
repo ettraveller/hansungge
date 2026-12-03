@@ -140,7 +140,10 @@ public class AdminOrderService {
      */
     @Transactional
     public OrderResponse confirmDeposit(Long orderId, String actor) {
-        Order order = requireOrder(orderId);
+        // 잠그고 읽는다 — 같은 순간에 방치 주문 정리나 고객 취소가 이 주문을 접고 있을 수 있다.
+        Order order = orderRepository.findForUpdateById(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND,
+                        "주문 없음: " + orderId));
         if (order.getStatus() == OrderStatus.PAID) {
             // 두 사람이 같은 주문을 동시에 확인했다. 두 번째는 조용히 지금 상태를 돌려준다.
             return detail(orderId);

@@ -43,7 +43,9 @@ public class StaleOrderExpirer {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean expire(Long orderId) {
-        Order order = orderRepository.findById(orderId).orElse(null);
+        // 잠그고 읽는다 — 결제 승인이 같은 주문을 처리하는 중이면 끝나기를 기다렸다가
+        // 그 결과(결제 완료)를 보고 그만둔다. 잠그지 않으면 결제된 주문을 접을 수 있다.
+        Order order = orderRepository.findForUpdateById(orderId).orElse(null);
         if (order == null || !order.getStatus().isCancellableByCustomer()) {
             return false;
         }
@@ -51,6 +53,12 @@ public class StaleOrderExpirer {
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(orderId);
         order.cancel();
 
+        List<Long> optionIds = items.stream().map(OrderItem::getOptionId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (!optionIds.isEmpty()) {
+            // 같은 순간의 주문(차감)과 겹치지 않게 먼저 잠근다.
+            optionRepository.findForUpdateByIdIn(optionIds);
+        }
         for (OrderItem item : items) {
             if (item.getOptionId() == null) {
                 log.warn("[ORDER] 옵션 id 가 없어 재고를 돌려주지 못했습니다. orderItemId={}", item.getId());

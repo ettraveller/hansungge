@@ -86,7 +86,23 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !(HttpMethod.POST.matches(request.getMethod())
-                && guardedPaths.contains(request.getRequestURI()));
+                && guardedPaths.contains(pathOf(request)));
+    }
+
+    /**
+     * 컨트롤러가 받는 것과 <b>같은 모양</b>의 경로.
+     *
+     * <p>{@code getRequestURI()} 는 받은 글자 그대로다. {@code /auth/logi%6e} 처럼 한 글자만
+     * 퍼센트로 적어도 스프링은 풀어서 로그인 컨트롤러로 보내는데, 여기서 글자 그대로
+     * 비교하면 목록에 없는 주소로 보여 제한이 통째로 빠진다. 서블릿이 풀어 둔 경로를 쓴다.
+     */
+    private static String pathOf(HttpServletRequest request) {
+        String path = request.getServletPath();
+        if (request.getPathInfo() != null) {
+            path += request.getPathInfo();
+        }
+        int semicolon = path.indexOf(';');
+        return semicolon < 0 ? path : path.substring(0, semicolon);
     }
 
     @Override
@@ -97,7 +113,7 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
         String ip = RequestMetadata.ip(request);
         String key = ip == null ? "unknown" : ip;
 
-        Bucket bucket = buckets.get(request.getRequestURI() + "|" + key, k -> newBucket());
+        Bucket bucket = buckets.get(pathOf(request) + "|" + key, k -> newBucket());
         if (bucket != null && bucket.tryConsume(1)) {
             chain.doFilter(request, response);
             return;

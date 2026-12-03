@@ -82,7 +82,8 @@ public class PaymentService {
         if (!tossClient.isConfigured()) {
             throw new BusinessException(ErrorCode.PAYMENT_UNAVAILABLE);
         }
-        Order order = orderService.requireOrder(userId, orderNo);
+        Order order = orderService.requireOrderForUpdate(userId, orderNo);
+        requireGatewayOrder(order);
         order.markPaymentPending();
 
         paymentRepository.save(Payment.ready(
@@ -103,7 +104,9 @@ public class PaymentService {
         if (!tossClient.isConfigured()) {
             throw new BusinessException(ErrorCode.PAYMENT_UNAVAILABLE);
         }
-        Order order = orderService.requireOrder(userId, orderNo);
+        // 주문을 잠그고 시작한다. 승인을 기다리는 사이 취소·방치 주문 정리가 이 주문을
+        // 접고 재고를 돌려주면, 승인이 그 위에 「결제 완료」를 덮어 쓴다.
+        Order order = orderService.requireOrderForUpdate(userId, orderNo);
         List<OrderItem> items = orderService.itemsOf(order.getId());
 
         // 같은 승인이 두 번 도착하는 것은 PG 에서 정상이다(재시도·새로고침).
@@ -112,6 +115,16 @@ public class PaymentService {
         if (transactionRepository.existsByIdempotencyKey(idempotencyKey)) {
             log.info("[PAY] 이미 처리한 승인입니다. orderNo={}", orderNo);
             return OrderResponse.of(order, items);
+        }
+
+        // 토스에 묻기 전에 본다. 승인부터 받으면 돈이 먼저 빠져나가고 사람이 환불해야 한다.
+        requireGatewayOrder(order);
+        if (order.getStatus() == OrderStatus.PAID) {
+            // 웹훅이 먼저 처리했다. 다시 승인을 요청하지 않는다.
+            return OrderResponse.of(order, items);
+        }
+        if (!order.getStatus().isPayable()) {
+            throw new BusinessException(ErrorCode.ORDER_STATUS_INVALID);
         }
 
         Payment payment = latestReady(order)
@@ -154,6 +167,16 @@ public class PaymentService {
             record(payment, "APPROVE", requestOf(paymentKey, orderNo, order.getTotalAmount()),
                     response, false, idempotencyKey);
             throw new BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
+        }
+
+        // 무통장으로 받은 주문에 PG 승인이 도착했다 (웹훅으로만 올 수 있다 — 화면 경로는
+        // 승인 전에 막는다). 카드로 팔지 않는 상품일 수 있으므로 결제 완료로 넘기지 않는다.
+        if (order.isBankTransfer()) {
+            log.error("[PAY] ⚠️ 무통장 주문에 PG 승인이 도착했습니다. 수동 환불 필요 "
+                    + "orderNo={} amount={} paymentKey={}", orderNo, approved, paymentKey);
+            record(payment, "APPROVE", requestOf(paymentKey, orderNo, order.getTotalAmount()),
+                    response, false, idempotencyKey);
+            throw new BusinessException(ErrorCode.ORDER_BANK_TRANSFER_ONLY);
         }
 
         // 방치 주문 정리(StaleOrderSweeper)가 먼저 접은 뒤에 승인이 도착할 수 있다.
@@ -221,7 +244,8 @@ public class PaymentService {
         }
 
         String orderNo = textOf(response, "orderId");
-        Order order = orderRepository.findByOrderNo(orderNo).orElse(null);
+        Order order = orderNo == null ? null
+                : orderRepository.findForUpdateByOrderNo(orderNo).orElse(null);
         if (order == null) {
             log.error("[PAY] ⚠️ 웹훅이 가리키는 주문이 없습니다. 수동 확인 필요 orderNo={} paymentKey={}",
                     orderNo, paymentKey);
@@ -260,7 +284,7 @@ public class PaymentService {
      */
     @Transactional
     public void markFailed(Long userId, String orderNo, String reason) {
-        Order order = orderService.requireOrder(userId, orderNo);
+        Order order = orderService.requireOrderForUpdate(userId, orderNo);
         latestReady(order).ifPresent(payment -> {
             payment.fail();
             record(payment, "APPROVE", Map.of("reason", reason == null ? "" : reason),
@@ -287,6 +311,20 @@ public class PaymentService {
     // =================================================================
     // 내부
     // =================================================================
+
+    /**
+     * 결제창으로 낼 수 있는 주문인가.
+     *
+     * <p>카드로 팔 수 없는 상품(골드바 등)은 주문을 만들 때 무통장으로만 받는다
+     * ({@code OrderService.resolvePaymentMethod}). 그 검사가 주문 생성에만 있으면, 무통장으로
+     * 만든 주문번호를 들고 결제창 주소로 오는 것만으로 카드 결제가 된다.
+     * 결제창으로 가는 길목마다 다시 본다.
+     */
+    private static void requireGatewayOrder(Order order) {
+        if (order.isBankTransfer()) {
+            throw new BusinessException(ErrorCode.ORDER_BANK_TRANSFER_ONLY);
+        }
+    }
 
     private java.util.Optional<Payment> latestReady(Order order) {
         return paymentRepository.findByOrderIdOrderByIdDesc(order.getId()).stream()

@@ -81,6 +81,9 @@ public enum ErrorCode {
     ORDER_DEPOSITOR_NAME_REQUIRED(HttpStatus.BAD_REQUEST, "입금자명을 입력해 주세요."),
     /** 카드 주문에 「입금 확인」을 눌렀다. 관리자 화면이 잘못 부른 것이다. */
     ORDER_NOT_BANK_TRANSFER(HttpStatus.CONFLICT, "무통장입금 주문이 아닙니다."),
+    /** 무통장으로 받은 주문을 결제창으로 내려 했다. 카드로 팔 수 없는 상품이 이 길로 카드 결제되는 것을 막는다. */
+    ORDER_BANK_TRANSFER_ONLY(HttpStatus.CONFLICT,
+            "무통장입금으로 접수된 주문입니다. 안내된 계좌로 입금해 주세요."),
     /** 입금받을 계좌가 설정되어 있지 않다. 운영에서 보이면 관리자 설정에 계좌를 넣어야 한다. */
     BANK_ACCOUNT_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE,
             "지금은 무통장입금으로 주문할 수 없습니다. 고객센터로 문의해 주세요."),

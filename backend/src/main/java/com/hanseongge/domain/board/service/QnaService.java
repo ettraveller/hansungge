@@ -134,8 +134,7 @@ public class QnaService {
         if (productId != null) {
             // 없는 상품을 가리키는 문의를 만들지 않는다. 상세 화면에서 상품명이 비어
             // "어느 상품 문의인지 알 수 없는 글"이 된다.
-            productRepository.findById(productId).orElseThrow(() ->
-                    new BusinessException(ErrorCode.PRODUCT_NOT_FOUND, "문의 대상 상품 없음: " + productId));
+            requireVisibleProduct(productId);
         }
 
         Qna saved = qnaRepository.save(
@@ -155,8 +154,26 @@ public class QnaService {
     public Qna update(Long id, Long userId, String title, String question,
                       boolean secret, Long productId) {
         Qna qna = findOwned(id, userId);
-        qna.update(title, question, secret, qna.getBoardType() == QnaBoardType.PRODUCT ? productId : null);
+        Long target = qna.getBoardType() == QnaBoardType.PRODUCT ? productId : null;
+        // 상품을 바꿔 붙일 때도 등록 때와 같이 본다. 원래 붙어 있던 상품은 그대로 둘 수 있다 —
+        // 문의한 뒤에 내려간 상품이라고 글을 못 고치게 하지는 않는다.
+        if (target != null && !target.equals(qna.getProductId())) {
+            requireVisibleProduct(target);
+        }
+        qna.update(title, question, secret, target);
         return qna;
+    }
+
+    /**
+     * 문의를 붙일 수 있는 상품인가 — 손님에게 보이는 상품만.
+     *
+     * <p>있는지만 보면 번호를 하나씩 넣어 숨긴 상품을 찾아낼 수 있다 (없으면 404, 있으면 등록).
+     */
+    private void requireVisibleProduct(Long productId) {
+        boolean visible = productRepository.findById(productId).map(Product::isVisible).orElse(false);
+        if (!visible) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND, "문의 대상 상품 없음: " + productId);
+        }
     }
 
     @Transactional
@@ -238,7 +255,29 @@ public class QnaService {
                         (a, b) -> a, LinkedHashMap::new));
     }
 
-    /** 상품 아이디 → 상품명. 상품이 붙지 않은 문의만 있으면 빈 map 이다. */
+    /**
+     * 손님 화면용 — <b>지금 보이는 상품의 이름만</b> 준다.
+     *
+     * <p>문의 목록은 로그인 없이도 열린다. 숨기거나 판매를 끝낸 상품의 이름을 여기서 주면
+     * 상품 화면이 404 로 감춘 것이 문의 목록으로 샌다. 이름이 없으면 화면은 상품 칸을 비운다.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, String> visibleProductNames(List<Qna> qnas) {
+        List<Long> productIds = qnas.stream()
+                .map(Qna::getProductId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        return productRepository.findAllById(productIds).stream()
+                .filter(Product::isVisible)
+                .collect(Collectors.toMap(Product::getId, Product::getName,
+                        (a, b) -> a, LinkedHashMap::new));
+    }
+
+    /** 관리자 화면용 — 상품 아이디 → 상품명. 숨긴 상품도 준다. 상품이 붙지 않은 문의만 있으면 빈 map 이다. */
     @Transactional(readOnly = true)
     public Map<Long, String> productNames(List<Qna> qnas) {
         List<Long> productIds = qnas.stream()

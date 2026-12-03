@@ -1,5 +1,6 @@
 package com.hanseongge.domain.product.service;
 
+import com.hanseongge.global.util.SafeContent;
 import com.hanseongge.domain.product.dto.ProductSearchCondition;
 import com.hanseongge.domain.product.entity.DeliveryNotice;
 import com.hanseongge.domain.product.entity.Product;
@@ -348,6 +349,8 @@ public class ProductService {
               after = "{'stock': #newStock, 'reason': #reason}")
     public ProductOption adjustStock(Long productId, Long optionId, int newStock,
                                      String reason, String adminLoginId) {
+        // 같은 순간의 주문 차감과 겹치면 한쪽이 지워진다. 먼저 잠근다.
+        optionRepository.findForUpdateByIdIn(List.of(optionId));
         ProductOption option = findOption(productId, optionId);
         AuditContext.before(Map.of("stock", option.getStock()));
 
@@ -388,6 +391,11 @@ public class ProductService {
     public List<ProductImage> replaceImages(Long productId, ProductImageKind kind,
                                             List<String> objectKeys) {
         Product product = find(productId);
+        // 올린 사진의 키만 받는다. 이 값은 상품·장바구니·주문 화면의 <img src> 로 나간다 —
+        // 바깥 주소를 받으면 그 화면을 여는 모든 손님의 접속이 남의 서버로 간다.
+        for (String objectKey : objectKeys) {
+            SafeContent.imageKey(objectKey, "상품 사진");
+        }
 
         List<ProductImage> existing =
                 imageRepository.findByProductIdAndKindOrderBySortAscIdAsc(productId, kind);

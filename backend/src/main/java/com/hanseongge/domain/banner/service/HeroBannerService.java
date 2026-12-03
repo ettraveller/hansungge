@@ -1,5 +1,6 @@
 package com.hanseongge.domain.banner.service;
 
+import com.hanseongge.global.util.SafeContent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hanseongge.domain.banner.dto.BannerContent;
@@ -99,7 +100,12 @@ public class HeroBannerService {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     (position + 1) + "번째 배너에 이미지가 없습니다.");
         }
-        return HeroBanner.ofImage(item.imageKey(), item.mobileImageKey(), item.linkHref(),
+        // 사진 배너도 손님 화면의 style 과 href 로 그대로 나간다. 꾸민 배너와 같은 검사를 지난다.
+        String where = (position + 1) + "번째 배너";
+        return HeroBanner.ofImage(
+                SafeContent.imageKey(item.imageKey(), where + " 이미지"),
+                SafeContent.imageKeyOrNull(item.mobileImageKey(), where + " 휴대폰용 이미지"),
+                SafeContent.linkHrefOrNull(item.linkHref(), where + " 주소"),
                 item.altText(), position, by);
     }
 

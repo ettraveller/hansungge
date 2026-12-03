@@ -142,7 +142,8 @@ public record OrderResponse(
                 order.getAddress2(),
                 order.getOrderMemo(),
                 order.getOrderedAt(),
-                order.getStatus().isPayable(),
+                // 「결제하기」는 결제창으로 가는 길이다. 무통장 주문은 결제창으로 내지 않는다.
+                order.getStatus().isPayable() && !order.isBankTransfer(),
                 order.getStatus().isCancellableByCustomer(),
                 order.getPaymentMethod(),
                 order.getDepositorName(),

@@ -1,4 +1,5 @@
 import type { AgreementItem, OAuthProviderType } from '@/types/user';
+import { isInternalPath } from '@/utils/internalPath';
 
 /**
  * 소셜 로그인 왕복 동안만 브라우저에 남는 값들.
@@ -132,7 +133,7 @@ export const oauthMode = {
 /** 로그인 후 돌아갈 곳. 열린 리다이렉트가 되지 않게 내부 경로만 허용한다. */
 export function safeNext(raw: string | null | undefined): string {
   if (!raw) return '/';
-  if (!raw.startsWith('/') || raw.startsWith('//')) return '/';
+  if (!isInternalPath(raw)) return '/';
   if (
     raw.startsWith('/login') ||
     raw.startsWith('/signup') ||
