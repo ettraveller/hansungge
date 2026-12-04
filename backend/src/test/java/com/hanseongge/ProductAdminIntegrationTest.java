@@ -519,6 +519,59 @@ class ProductAdminIntegrationTest extends EmbeddedPostgresSupport {
 
             assertThat(countAudit(AuditActions.CATEGORY_DELETE)).isEqualTo(1);
         }
+
+        @Test
+        @DisplayName("배너와 아이콘은 저장한 대로 손님 화면의 분류 목록에 나간다. 비우면 내려간다")
+        void bannerAndIconArePublished() throws Exception {
+            long id = createCategory("test_배너분류", null);
+
+            mockMvc.perform(put("/api/admin/categories/" + id)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("name", "test_배너분류", "sort", 0,
+                                    "bannerKey", "banners/2026/12/sub-01.webp",
+                                    "bannerMobileKey", "banners/2026/12/sub-01-m.webp",
+                                    "icon", "ring"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.bannerKey").value("banners/2026/12/sub-01.webp"))
+                    .andExpect(jsonPath("$.icon").value("ring"));
+
+            String path = "$[?(@.id == " + id + ")]";
+            mockMvc.perform(get("/api/v1/categories"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(path + ".bannerKey").value("banners/2026/12/sub-01.webp"))
+                    .andExpect(jsonPath(path + ".bannerMobileKey").value("banners/2026/12/sub-01-m.webp"))
+                    .andExpect(jsonPath(path + ".icon").value("ring"));
+
+            // 보내지 않으면 내려간다 — 「배너 지우기」가 이 길이다.
+            mockMvc.perform(put("/api/admin/categories/" + id)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("name", "test_배너분류", "sort", 0))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.bannerKey").doesNotExist())
+                    .andExpect(jsonPath("$.icon").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("배너에 바깥 주소를 넣을 수 없고, 아이콘은 이름 모양만 받는다")
+        void bannerMustBeUploadedKey() throws Exception {
+            long id = createCategory("test_배너검사", null);
+
+            mockMvc.perform(put("/api/admin/categories/" + id)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("name", "test_배너검사", "sort", 0,
+                                    "bannerKey", "https://evil.example/a.png"))))
+                    .andExpect(status().isBadRequest());
+
+            mockMvc.perform(put("/api/admin/categories/" + id)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("name", "test_배너검사", "sort", 0,
+                                    "icon", "<svg onload=x>"))))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     // =================================================================
@@ -596,6 +649,47 @@ class ProductAdminIntegrationTest extends EmbeddedPostgresSupport {
                     // 기준 시각은 남긴다. 시세 상품에서 "언제 기준인가"는 고객이 알아야
                     // 하는 정보이고, 그 자체로는 마진을 드러내지 않는다.
                     .andExpect(jsonPath("$.prices[0].priceQuotedAt").exists());
+        }
+
+        @Test
+        @DisplayName("손님이 고른 순서대로 선다 — 가격순은 계산된 판매가로, 최신순은 올린 차례로")
+        void ordersByComputedPrice() throws Exception {
+            declareMarketPrice("200000");
+            long cheap = createGoldBar("test_싼 골드바");
+            long dear = createGoldBar("test_비싼 골드바");
+            startSelling(cheap);
+            startSelling(dear);
+            // 공임만 올린다 — 판매가는 표에 없고 계산해야 나온다.
+            jdbcTemplate.update("UPDATE products SET labor_cost = 90000 WHERE id = ?", dear);
+            evictPriceCache();
+
+            mockMvc.perform(get("/api/v1/products").param("order", "price_low"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content[0].id").value(cheap))
+                    .andExpect(jsonPath("$.content[1].id").value(dear));
+
+            mockMvc.perform(get("/api/v1/products").param("order", "price_high"))
+                    .andExpect(jsonPath("$.content[0].id").value(dear))
+                    .andExpect(jsonPath("$.content[0].price").value(840000.00));
+
+            mockMvc.perform(get("/api/v1/products").param("order", "latest"))
+                    .andExpect(jsonPath("$.content[0].id").value(dear));
+
+            // 팔린 것이 없으면 인기순은 진열 순서 그대로다. 모르는 값도 기본 순서로 읽는다.
+            mockMvc.perform(get("/api/v1/products").param("order", "popular"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(2));
+            mockMvc.perform(get("/api/v1/products").param("order", "nonsense"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(2));
+
+            // 쪽을 나눠도 줄은 전체에서 세운다.
+            mockMvc.perform(get("/api/v1/products").param("order", "price_high")
+                            .param("size", "1").param("page", "1"))
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].id").value(cheap));
         }
 
         @Test

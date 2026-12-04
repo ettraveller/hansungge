@@ -41,6 +41,18 @@ public class Category {
     @Column(name = "active", nullable = false)
     private boolean active;
 
+    /** 분류 화면 맨 위에 거는 배너 사진의 미디어 키. 없으면 배너를 그리지 않는다. */
+    @Column(name = "banner_key", length = 300)
+    private String bannerKey;
+
+    /** 휴대폰용 배너. 없으면 {@link #bannerKey} 를 같이 쓴다. */
+    @Column(name = "banner_mobile_key", length = 300)
+    private String bannerMobileKey;
+
+    /** 화면에 들어 있는 아이콘의 이름. 화면이 모르는 이름이면 기본 아이콘을 그린다. */
+    @Column(name = "icon", length = 40)
+    private String icon;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -65,6 +77,14 @@ public class Category {
         this.name = name;
         this.sort = sort;
         this.active = active;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    /** 배너와 아이콘. 이름·순서와 따로 둔 것은, 이 셋은 비워도 되는 꾸밈이기 때문이다. */
+    public void decorate(String bannerKey, String bannerMobileKey, String icon) {
+        this.bannerKey = bannerKey;
+        this.bannerMobileKey = bannerMobileKey;
+        this.icon = icon;
         this.updatedAt = OffsetDateTime.now();
     }
 

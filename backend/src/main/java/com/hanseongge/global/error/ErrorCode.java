@@ -84,6 +84,15 @@ public enum ErrorCode {
     /** 무통장으로 받은 주문을 결제창으로 내려 했다. 카드로 팔 수 없는 상품이 이 길로 카드 결제되는 것을 막는다. */
     ORDER_BANK_TRANSFER_ONLY(HttpStatus.CONFLICT,
             "무통장입금으로 접수된 주문입니다. 안내된 계좌로 입금해 주세요."),
+    /** 비회원 토큰이 없거나 만료됐다. 화면은 휴대폰 인증부터 다시 받는다. */
+    GUEST_VERIFICATION_REQUIRED(HttpStatus.UNAUTHORIZED,
+            "휴대폰 인증 시간이 지났습니다. 다시 인증해 주세요."),
+    /** 문자를 보낼 수 없어 비회원 주문을 받을 수 없다. */
+    GUEST_ORDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+            "지금은 비회원 주문을 이용할 수 없습니다. 로그인 후 주문해 주세요."),
+    /** 같은 번호로 결제하지 않은 비회원 주문이 너무 많다. 재고를 묶어 두는 것을 막는다. */
+    GUEST_TOO_MANY_PENDING_ORDERS(HttpStatus.CONFLICT,
+            "결제를 기다리는 주문이 이미 있습니다. 먼저 결제하시거나 취소한 뒤 다시 주문해 주세요."),
     /** 입금받을 계좌가 설정되어 있지 않다. 운영에서 보이면 관리자 설정에 계좌를 넣어야 한다. */
     BANK_ACCOUNT_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE,
             "지금은 무통장입금으로 주문할 수 없습니다. 고객센터로 문의해 주세요."),

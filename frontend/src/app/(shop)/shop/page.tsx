@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { productApi } from '@/api/products';
+import { productApi, toProductOrder } from '@/api/products';
 import { load } from '@/api/server';
 import { ProductListView } from '@/views/ProductListView';
 
@@ -28,11 +28,12 @@ export const dynamic = 'force-dynamic';
 export default async function ShopPage({
   searchParams,
 }: {
-  searchParams: Promise<{ categoryId?: string; keyword?: string; page?: string }>;
+  searchParams: Promise<{ categoryId?: string; keyword?: string; page?: string; order?: string }>;
 }) {
   const params = await searchParams;
   const categoryId = toPositiveInt(params.categoryId);
   const page = toPositiveInt(params.page);
+  const order = toProductOrder(params.order);
 
   const [categories, products] = await Promise.all([
     load(() => productApi.categories(), '상품목록 카테고리'),
@@ -43,6 +44,7 @@ export default async function ShopPage({
           keyword: params.keyword,
           page: page == null ? undefined : page - 1, // 화면은 1-base, API 는 0-base
           size: 20,
+          order,
         }),
       '상품목록',
     ),
@@ -53,6 +55,7 @@ export default async function ShopPage({
       categories={categories}
       products={products}
       selectedCategoryId={categoryId}
+      order={order}
       keyword={params.keyword?.trim().slice(0, 60) || null}
     />
   );

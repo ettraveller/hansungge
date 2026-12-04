@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { Notice } from '@/components/auth/Notice';
@@ -9,14 +8,16 @@ import {
   useCart,
   useChangeCartQuantity,
   useClearCart,
+  useGuestCart,
   useRemoveCartItem,
 } from '@/hooks/useCart';
+import { GUEST_CART_MAX_QUANTITY, useGuestCartStore } from '@/stores/useGuestCartStore';
 import { useUserSession } from '@/hooks/useUserSession';
 import { formatGram, formatKrw } from '@/utils/format';
 import { mediaUrl } from '@/utils/media';
 import { METAL_LABEL } from '@/types/price';
 import { ApiError } from '@/types/api';
-import type { CartItem } from '@/types/cart';
+import type { Cart, CartItem } from '@/types/cart';
 import { Reveal } from '@/components/ui/Reveal';
 import styles from './CartView.module.css';
 
@@ -37,21 +38,118 @@ const STAGGER_MAX = 5;
  *
  * <p>담은 뒤 시세가 바뀌었거나 재고가 빠진 줄은 서버가 표시해 준다. 그런 줄은 합계에서
  * 빠져 있으므로, 화면 합계와 실제 결제 금액이 어긋나지 않는다.
+ *
+ * <h2>비회원도 본다 (2026-12-03)</h2>
+ * 전에는 로그인하지 않으면 로그인 화면으로 보냈다. 지금은 쿠키에 담아 둔 줄을 서버에
+ * 보내 같은 모양으로 그린다({@link useGuestCart}). 금액은 그때도 서버가 낸다. 주문은
+ * 여전히 로그인이 필요해서, 「주문하기」가 로그인으로 간다 — 로그인하면 담아 둔 것이
+ * 회원 장바구니로 옮겨진다.
  */
 export function CartView() {
-  const router = useRouter();
   const { restored, isAuthenticated } = useUserSession();
-  const { data: cart, isLoading, error } = useCart();
-
-  useEffect(() => {
-    if (restored && !isAuthenticated) {
-      router.replace('/login?reason=required&next=%2Fcart');
-    }
-  }, [restored, isAuthenticated, router]);
+  const guestReady = useGuestCartStore((s) => s.ready);
 
   if (!restored) return <p className={styles.loading}>확인 중…</p>;
-  if (!isAuthenticated) return <p className={styles.loading}>로그인 화면으로 이동합니다…</p>;
+  if (isAuthenticated) return <MemberCart />;
+  if (!guestReady) return <p className={styles.loading}>확인 중…</p>;
+  return <GuestCart />;
+}
 
+function MemberCart() {
+  const { data: cart, isLoading, error } = useCart();
+  return (
+    <CartFrame cart={cart} isLoading={isLoading} error={error}>
+      {(items) => (
+        <>
+          {items.map((item, index) => (
+            <CartRow key={item.id} item={item} index={index} />
+          ))}
+          <ClearButton />
+        </>
+      )}
+    </CartFrame>
+  );
+}
+
+/** 쿠키의 줄과 서버가 돌려준 줄이 같은가 — 순서까지 본다. */
+function sameLines(
+  a: { productId: number; optionId: number | null; quantity: number }[],
+  b: { productId: number; optionId: number | null; quantity: number }[],
+) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (line, i) =>
+        line.productId === b[i].productId &&
+        line.optionId === b[i].optionId &&
+        line.quantity === b[i].quantity,
+    )
+  );
+}
+
+function GuestCart() {
+  const lines = useGuestCartStore((s) => s.lines);
+  const replace = useGuestCartStore((s) => s.replace);
+  const clear = useGuestCartStore((s) => s.clear);
+  const { data, isLoading, error, isPlaceholderData } = useGuestCart();
+
+  // 줄이 없으면 물을 것도 없다. 앞서 받아 둔 응답이 남아 있어도 빈 장바구니로 그린다.
+  const cart = lines.length === 0 ? undefined : data;
+
+  /*
+   * 서버가 돌려준 줄로 쿠키를 다시 적는다.
+   *
+   * 사라졌거나 내려간 상품은 응답에서 빠져 있고, 옵션을 비워 담은 줄은 실제 옵션으로
+   * 채워져 있으며, 상품별 상한을 넘긴 수량은 줄어 있다. 쿠키를 그대로 두면 머리띠의
+   * 개수와 이 화면의 줄 수가 어긋난다. 앞 응답을 잠깐 빌려 그리는 동안(placeholder)은
+   * 지금 줄의 답이 아니므로 건드리지 않는다.
+   */
+  useEffect(() => {
+    if (!data || isPlaceholderData || lines.length === 0) return;
+    const fromServer = data.items.map((item) => ({
+      productId: item.productId,
+      optionId: item.optionId,
+      quantity: item.quantity,
+    }));
+    if (!sameLines(lines, fromServer)) replace(fromServer);
+  }, [data, isPlaceholderData, lines, replace]);
+
+  return (
+    <CartFrame cart={cart} isLoading={lines.length > 0 && isLoading} error={error} guest>
+      {(items) => (
+        <>
+          {items.map((item, index) => (
+            <GuestCartRow
+              key={`${item.productId}-${item.optionId}`}
+              item={item}
+              index={index}
+              busy={isPlaceholderData}
+            />
+          ))}
+          <div className={styles.clearWrap}>
+            <button type="button" className={styles.clear} onClick={clear}>
+              장바구니 비우기
+            </button>
+          </div>
+        </>
+      )}
+    </CartFrame>
+  );
+}
+
+function CartFrame({
+  cart,
+  isLoading,
+  error,
+  guest = false,
+  children,
+}: {
+  cart: Cart | undefined;
+  isLoading: boolean;
+  error: unknown;
+  guest?: boolean;
+  children: (items: CartItem[]) => React.ReactNode;
+}) {
   return (
     <div className="wrap">
       <header className={styles.head}>
@@ -61,7 +159,7 @@ export function CartView() {
         </p>
       </header>
 
-      {error && (
+      {error != null && (
         <Notice tone="error" title="장바구니를 불러오지 못했습니다">
           {error instanceof ApiError ? error.message : '잠시 후 다시 시도해 주세요.'}
         </Notice>
@@ -70,7 +168,7 @@ export function CartView() {
       {isLoading ? (
         <p className={styles.loading}>불러오는 중…</p>
       ) : !cart || cart.itemCount === 0 ? (
-        <EmptyCart />
+        <EmptyCart guest={guest} />
       ) : (
         <>
           {cart.notice && (
@@ -81,10 +179,7 @@ export function CartView() {
 
           <div className={styles.layout}>
             <section className={styles.list} aria-label="담긴 상품">
-              {cart.items.map((item, index) => (
-                <CartRow key={item.id} item={item} index={index} />
-              ))}
-              <ClearButton />
+              {children(cart.items)}
             </section>
 
             <Summary
@@ -94,6 +189,7 @@ export function CartView() {
               orderable={cart.orderable}
               unavailableCount={cart.unavailableCount}
               totalQuantity={cart.totalQuantity}
+              guest={guest}
             />
           </div>
         </>
@@ -102,27 +198,36 @@ export function CartView() {
   );
 }
 
-function EmptyCart() {
+function EmptyCart({ guest }: { guest: boolean }) {
   return (
     <div className={styles.empty}>
       <p className={styles.emptyText}>장바구니가 비어 있습니다.</p>
       <Link className={styles.emptyLink} href="/shop">
         상품 보러 가기
       </Link>
+      {guest && (
+        <p className={styles.guestHint}>
+          회원이시면 <Link href="/login?next=%2Fcart">로그인</Link>해서 담아 두신 장바구니를 볼
+          수 있습니다.
+        </p>
+      )}
     </div>
   );
 }
 
+/** 회원 장바구니 줄 — 수량·삭제가 서버로 간다. */
 function CartRow({ item, index }: { item: CartItem; index: number }) {
   const changeQuantity = useChangeCartQuantity();
   const remove = useRemoveCartItem();
   const busy = changeQuantity.isPending || remove.isPending;
+  // 회원 장바구니의 줄에는 늘 번호가 있다. 없는 줄(미리보기)은 이 컴포넌트로 오지 않는다.
+  const itemId = item.id ?? 0;
 
   // 수량은 절대값으로 보낸다. 증감으로 보내면 요청이 중복 도착할 때 두 번 반영된다.
   const setQuantity = (next: number) => {
     if (next < 1 || next === item.quantity) return;
     changeQuantity.mutate(
-      { itemId: item.id, quantity: next },
+      { itemId, quantity: next },
       {
         // 늘리다 거절당했으면(재고 부족·상품별 상한) 지금 수량이 끝이다.
         onError: () => {
@@ -143,8 +248,70 @@ function CartRow({ item, index }: { item: CartItem; index: number }) {
   const [cappedAt, setCappedAt] = useState<number | null>(null);
   const capped = cappedAt != null && item.quantity >= cappedAt;
 
-  const thumbUrl = mediaUrl(item.thumbnailKey);
   const error = changeQuantity.error ?? remove.error;
+
+  return (
+    <CartRowView
+      item={item}
+      index={index}
+      busy={busy}
+      capped={capped}
+      errorText={
+        error ? (error instanceof ApiError ? error.message : '처리하지 못했습니다.') : null
+      }
+      onQuantity={setQuantity}
+      onRemove={() => remove.mutate(itemId)}
+    />
+  );
+}
+
+/**
+ * 비회원 장바구니 줄 — 수량·삭제가 쿠키만 바꾼다.
+ *
+ * <p>쿠키가 바뀌면 미리보기를 다시 물어 금액을 새로 받는다. 화면은 여기서도 금액을
+ * 계산하지 않는다. 남은 재고를 모르므로 + 는 서버가 「재고 부족」이라고 답한 줄에서
+ * 잠근다 — 그 줄은 수량을 줄이면 다시 주문할 수 있게 된다.
+ */
+function GuestCartRow({ item, index, busy }: { item: CartItem; index: number; busy: boolean }) {
+  const setQuantity = useGuestCartStore((s) => s.setQuantity);
+  const remove = useGuestCartStore((s) => s.remove);
+
+  return (
+    <CartRowView
+      item={item}
+      index={index}
+      busy={busy}
+      capped={item.stockShortage || item.quantity >= GUEST_CART_MAX_QUANTITY}
+      errorText={null}
+      onQuantity={(next) => {
+        if (next < 1 || next === item.quantity) return;
+        setQuantity(item.productId, item.optionId, next);
+      }}
+      onRemove={() => remove(item.productId, item.optionId)}
+    />
+  );
+}
+
+/** 장바구니 한 줄의 모양. 회원·비회원이 같은 것을 쓴다 — 누르면 일어나는 일만 다르다. */
+function CartRowView({
+  item,
+  index,
+  busy,
+  capped,
+  errorText,
+  onQuantity,
+  onRemove,
+}: {
+  item: CartItem;
+  index: number;
+  busy: boolean;
+  capped: boolean;
+  errorText: string | null;
+  onQuantity: (next: number) => void;
+  onRemove: () => void;
+}) {
+  const thumbUrl = mediaUrl(item.thumbnailKey);
+  const setQuantity = onQuantity;
 
   return (
     // 줄이 하나씩 차례로 들어온다. 태그와 클래스는 그대로라 격자·테두리 규칙이
@@ -200,11 +367,7 @@ function CartRow({ item, index }: { item: CartItem; index: number }) {
         {!item.orderable && item.unavailableReason && (
           <p className={styles.blocked}>{item.unavailableReason}</p>
         )}
-        {error && (
-          <p className={styles.blocked}>
-            {error instanceof ApiError ? error.message : '처리하지 못했습니다.'}
-          </p>
-        )}
+        {errorText && <p className={styles.blocked}>{errorText}</p>}
       </div>
 
       <div className={styles.qty}>
@@ -258,7 +421,7 @@ function CartRow({ item, index }: { item: CartItem; index: number }) {
         className={styles.remove}
         disabled={busy}
         aria-label={`${item.productName} 삭제`}
-        onClick={() => remove.mutate(item.id)}
+        onClick={onRemove}
       >
         ✕
       </button>
@@ -289,6 +452,7 @@ function Summary({
   orderable,
   unavailableCount,
   totalQuantity,
+  guest,
 }: {
   subtotal?: number | null;
   shippingFee: number;
@@ -296,6 +460,7 @@ function Summary({
   orderable: boolean;
   unavailableCount: number;
   totalQuantity: number;
+  guest: boolean;
 }) {
   return (
     <aside className={styles.summary} aria-label="결제 요약">
@@ -331,6 +496,7 @@ function Summary({
 
       {/* 주문할 수 있는 줄이 하나도 없으면 다음 화면에서 되돌아오게 된다. 여기서 막는다. */}
       {orderable ? (
+        // 비회원도 주문서로 간다. 거기서 로그인할지 비회원으로 주문할지 고른다.
         <Link className={styles.order} href="/checkout">
           주문하기
         </Link>
@@ -338,6 +504,14 @@ function Summary({
         <button type="button" className={styles.order} disabled>
           주문할 수 있는 상품이 없습니다
         </button>
+      )}
+
+      {guest && (
+        <p className={styles.guestNote}>
+          회원가입 없이 휴대폰 인증만으로 주문하실 수 있습니다.{' '}
+          <Link href="/login?next=%2Fcart">로그인</Link>하시면 담아 두신 상품이 회원 장바구니로
+          그대로 옮겨집니다.
+        </p>
       )}
 
       <p className={styles.disclaimer}>

@@ -20,7 +20,19 @@ public record CategoryRequest(
         int sort,
 
         @Schema(description = "활성 여부. 비활성이면 공개 목록에서 빠진다", example = "true")
-        Boolean active
+        Boolean active,
+
+        @Schema(description = "분류 화면 맨 위 배너 — 올린 사진의 키. 비우면 배너 없음")
+        @Size(max = 300)
+        String bannerKey,
+
+        @Schema(description = "휴대폰용 배너 — 올린 사진의 키. 비우면 위 배너를 같이 쓴다")
+        @Size(max = 300)
+        String bannerMobileKey,
+
+        @Schema(description = "아이콘 이름", example = "bar")
+        @Size(max = 40)
+        String icon
 ) {
 
     public boolean activeOrDefault() {

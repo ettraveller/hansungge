@@ -1,15 +1,17 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import * as cartApi from '@/api/cart';
 import { useUserSession } from '@/hooks/useUserSession';
+import { useGuestCartStore, type GuestCartLine } from '@/stores/useGuestCartStore';
 import type { Cart } from '@/types/cart';
 
 export const cartKeys = {
   all: ['cart'] as const,
   detail: () => [...cartKeys.all, 'detail'] as const,
   count: () => [...cartKeys.all, 'count'] as const,
+  guest: (lines: GuestCartLine[]) => [...cartKeys.all, 'guest', lines] as const,
 };
 
 /**
@@ -25,6 +27,57 @@ export function useCart() {
     queryFn: cartApi.fetchCart,
     enabled: isAuthenticated,
     staleTime: 0,
+  });
+}
+
+/**
+ * 비회원 장바구니 — 쿠키의 줄을 서버에 보내 금액이 붙은 장바구니로 받는다.
+ *
+ * <p>쿠키에는 상품·옵션·수량뿐이다. 금액·상품명·주문 가능 여부는 전부 서버가 준다
+ * (원칙 P1). 줄이 바뀌면 키가 바뀌어 다시 묻는데, 그 사이에는 앞의 응답을 그대로
+ * 보여 준다 — 수량 버튼을 누를 때마다 목록이 사라졌다 나타나면 화면이 출렁인다.
+ */
+export function useGuestCart() {
+  const { restored, isAuthenticated } = useUserSession();
+  const ready = useGuestCartStore((s) => s.ready);
+  const lines = useGuestCartStore((s) => s.lines);
+  return useQuery({
+    queryKey: cartKeys.guest(lines),
+    queryFn: () => cartApi.previewGuestCart(lines),
+    enabled: restored && !isAuthenticated && ready && lines.length > 0,
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * 비회원 장바구니를 회원 장바구니로 옮긴다 — 로그인·가입 직후 한 번.
+ *
+ * <p>재주문과 같은 이유로 하나씩 차례로 보내고, 한 줄이 막혀도(품절·상한) 멈추지
+ * 않는다. 옮기지 못한 줄을 쿠키에 남겨 두면 로그인할 때마다 다시 시도하므로, 끝나면
+ * 쿠키를 통째로 지운다.
+ */
+export function useMergeGuestCart() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (lines: GuestCartLine[]) => {
+      let cart: Cart | null = null;
+      for (const line of lines) {
+        try {
+          cart = await cartApi.addToCart(line);
+        } catch {
+          // 담지 못한 줄은 넘어간다. 상품 화면에서 이유를 볼 수 있다.
+        }
+      }
+      return cart;
+    },
+    onSuccess: (cart) => {
+      if (cart) {
+        queryClient.setQueryData(cartKeys.detail(), cart);
+        queryClient.setQueryData(cartKeys.count(), { count: cart.itemCount });
+      }
+      void queryClient.invalidateQueries({ queryKey: cartKeys.all });
+    },
   });
 }
 

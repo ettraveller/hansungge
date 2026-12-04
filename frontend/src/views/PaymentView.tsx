@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Notice } from '@/components/auth/Notice';
 import { readyPayment } from '@/api/order';
 import { useOrder, usePaymentConfig } from '@/hooks/useOrder';
+import { useOrderPaths } from '@/hooks/useOrderPaths';
 import { useUserSession } from '@/hooks/useUserSession';
 import { ApiError } from '@/types/api';
 import { formatKrw } from '@/utils/format';
@@ -66,6 +67,7 @@ function loadTossSdk(): Promise<void> {
  */
 export function PaymentView({ orderNo }: { orderNo: string }) {
   const { user } = useUserSession();
+  const paths = useOrderPaths();
   const { data: order, isLoading, error } = useOrder(orderNo);
   const { data: config } = usePaymentConfig();
 
@@ -88,7 +90,7 @@ export function PaymentView({ orderNo }: { orderNo: string }) {
         // 스크립트는 받았는데 전역이 없다 — 조용히 넘어가면 빈 화면만 남는다.
         if (!window.TossPayments) throw new Error('결제 모듈을 초기화하지 못했습니다.');
 
-        // 비회원 결제를 만들지 않으므로 고객 키는 항상 있다. 그래도 방어적으로 익명을 둔다.
+        // 비회원 주문은 고객 키가 없다. 토스가 정한 익명 값을 쓴다.
         const customerKey = user ? `user-${user.id}` : 'ANONYMOUS';
         const widgets = window.TossPayments(config.clientKey).widgets({ customerKey });
 
@@ -119,7 +121,7 @@ export function PaymentView({ orderNo }: { orderNo: string }) {
     return (
       <div className={styles.empty}>
         <p>{error instanceof ApiError ? error.message : '주문을 찾을 수 없습니다.'}</p>
-        <Link className={styles.emptyLink} href="/mypage/orders">
+        <Link className={styles.emptyLink} href={paths.list}>
           주문 내역으로
         </Link>
       </div>
@@ -131,7 +133,7 @@ export function PaymentView({ orderNo }: { orderNo: string }) {
     return (
       <div className={styles.empty}>
         <p>{order.statusLabel} 상태의 주문입니다.</p>
-        <Link className={styles.emptyLink} href={`/mypage/orders/${order.orderNo}`}>
+        <Link className={styles.emptyLink} href={paths.detail(order.orderNo)}>
           주문 상세 보기
         </Link>
       </div>

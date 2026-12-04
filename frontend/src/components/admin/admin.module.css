@@ -2583,3 +2583,37 @@ a.hint:hover {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
 }
+
+/* ---------- 카테고리 아이콘 고르기 ---------- */
+
+.iconPicker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+}
+
+.iconChoice,
+.iconChoiceOn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink-600);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.iconChoice:hover {
+  border-color: var(--gold-500);
+  color: var(--gold-500);
+}
+
+.iconChoiceOn {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+  color: #fff;
+}

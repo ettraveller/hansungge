@@ -9,7 +9,9 @@ import { DeliveryTerms } from '@/components/product/DeliveryTerms';
 import { ProductTabs } from '@/components/product/ProductTabs';
 import { WishlistHeart } from '@/components/product/WishlistHeart';
 import { saveDirectDraft } from '@/api/order';
+import { CartCookieDialog } from '@/components/consent/CartCookieDialog';
 import { useAddToCart, useCart } from '@/hooks/useCart';
+import { GUEST_CART_MAX_LINES, useGuestCartStore } from '@/stores/useGuestCartStore';
 import { useMarkViewed } from '@/hooks/useInterest';
 import { useUserSession } from '@/hooks/useUserSession';
 import { ApiError } from '@/types/api';
@@ -78,6 +80,14 @@ export function ProductDetailView({
   const cart = useCart();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [added, setAdded] = useState(false);
+  // 비회원 장바구니 (쿠키). 로그인하지 않은 손님은 서버가 아니라 여기에 담는다.
+  const guestLines = useGuestCartStore((s) => s.lines);
+  const guestAdd = useGuestCartStore((s) => s.add);
+  const setConsent = useGuestCartStore((s) => s.setConsent);
+  /** 장바구니 쿠키를 허용할지 묻는 창이 떠 있는가 */
+  const [askingCookie, setAskingCookie] = useState(false);
+  /** 비회원 장바구니가 가득 찼는가 */
+  const [guestFull, setGuestFull] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   /** 사진을 크게 보는 중인가 */
   const [zoomed, setZoomed] = useState(false);
@@ -132,12 +142,28 @@ export function ProductDetailView({
    * 장바구니 담기.
    *
    * <p>수량과 옵션만 보낸다 — 가격은 서버가 담는 순간 계산해 기록한다 (원칙 P1).
-   * 비회원이면 로그인으로 보내되, 로그인 후 이 상품으로 돌아오게 next 를 실어 준다.
+   *
+   * <p>비회원은 로그인으로 보내지 않고 <b>쿠키 장바구니</b>에 담는다 (2026-12-03).
+   * 쿠키에도 상품·옵션·수량만 적는다. 쿠키를 허용하지 않은 손님에게는 먼저 묻는다.
    */
+  const addAsGuest = () => {
+    setAdded(false);
+    setGuestFull(false);
+    const result = guestAdd({
+      productId: product.id,
+      optionId: option?.id ?? null,
+      quantity: qty,
+    });
+    if (result === 'no-consent') setAskingCookie(true);
+    else if (result === 'full') setGuestFull(true);
+    else setAdded(true);
+  };
+
   const handleAddToCart = (then?: () => void) => {
-    if (restored && !isAuthenticated) {
-      const next = encodeURIComponent(`/shop/product/${product.id}`);
-      router.push(`/login?reason=required&next=${next}`);
+    // 세션 복구가 끝나기 전에는 회원인지 알 수 없다 — 그 사이의 클릭은 흘려보낸다.
+    if (!restored) return;
+    if (!isAuthenticated) {
+      addAsGuest();
       return;
     }
     // 빠르게 두 번 누르면 둘 다 나간다 — isPending 은 다음 렌더에야 버튼을 잠그는데
@@ -163,9 +189,16 @@ export function ProductDetailView({
    * <p>담기는 <b>기존 수량에 더하는</b> 동작이라({@code CartService.add}), 담아 둔 것을
    * 잊고 또 담으면 개수가 불어난다. 그 사실을 버튼 옆에서 미리 알려 준다.
    */
-  const cartLine = cart.data?.items.find(
-    (line) => line.productId === product.id && line.optionId === (option?.id ?? null),
-  );
+  const cartLine = isAuthenticated
+    ? cart.data?.items.find(
+        (line) => line.productId === product.id && line.optionId === (option?.id ?? null),
+      )
+    : guestLines.find(
+        (line) =>
+          line.productId === product.id &&
+          // 옵션을 비워 담은 줄은 기본(첫) 옵션이다.
+          (line.optionId ?? product.options[0]?.id ?? null) === (option?.id ?? null),
+      );
 
   /**
    * 바로 구매 — 장바구니를 거치지 않고 이 품목만 주문서로 보낸다 (2026-11-17).
@@ -176,11 +209,8 @@ export function ProductDetailView({
    * 남고, 뒤로 가면 이 상품으로 돌아온다.
    */
   const handleBuyNow = () => {
-    if (restored && !isAuthenticated) {
-      const next = encodeURIComponent(`/shop/product/${product.id}`);
-      router.push(`/login?reason=required&next=${next}`);
-      return;
-    }
+    // 로그인하지 않았어도 주문서로 간다. 거기서 로그인할지 비회원으로 주문할지 고른다
+    // (전에는 여기서 로그인 화면으로 보냈다 — 비회원 주문이 생기기 전이다).
     saveDirectDraft({ productId: product.id, optionId: option?.id ?? null, quantity: qty });
     router.push('/checkout?direct=1');
   };
@@ -478,6 +508,23 @@ export function ProductDetailView({
             <p className={styles.added} role="status">
               장바구니에 담았습니다. <Link href="/cart">장바구니 보기</Link>
             </p>
+          )}
+          {guestFull && (
+            <p className={styles.blocked} role="alert">
+              로그인 없이 담을 수 있는 것은 {GUEST_CART_MAX_LINES}종류까지입니다.{' '}
+              <Link href="/cart">장바구니</Link>를 정리하거나 로그인해 주세요.
+            </p>
+          )}
+          {askingCookie && (
+            <CartCookieDialog
+              loginHref={`/login?reason=required&next=${encodeURIComponent(`/shop/product/${product.id}`)}`}
+              onClose={() => setAskingCookie(false)}
+              onAllow={() => {
+                setConsent('all');
+                setAskingCookie(false);
+                addAsGuest();
+              }}
+            />
           )}
           {addToCart.error && (
             <p className={styles.blocked} role="alert">

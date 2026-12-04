@@ -144,8 +144,15 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
         if (c.keyword() != null) {
             // 주문번호는 대문자 고정이라 그대로 비교해도 되지만, 받는 분 이름과 한 칸에서
             // 받으므로 둘 다 대소문자를 가리지 않는다.
-            where.and(order.orderNo.containsIgnoreCase(c.keyword())
-                    .or(order.receiverName.containsIgnoreCase(c.keyword())));
+            // 비회원 주문은 주문자가 받는 분과 다를 수 있다. 전화를 받고 찾을 때는 번호로 찾는다.
+            String digits = c.keyword().replaceAll("[^0-9]", "");
+            var matches = order.orderNo.containsIgnoreCase(c.keyword())
+                    .or(order.receiverName.containsIgnoreCase(c.keyword()))
+                    .or(order.ordererName.containsIgnoreCase(c.keyword()));
+            if (digits.length() >= 4) {
+                matches = matches.or(order.ordererPhone.contains(digits));
+            }
+            where.and(matches);
         }
         if (c.from() != null) {
             where.and(order.orderedAt.goe(c.from().atStartOfDay(KST).toOffsetDateTime()));

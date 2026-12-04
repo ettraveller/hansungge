@@ -52,7 +52,9 @@ public record AdminOrderSummaryResponse(
          * <p>false 인 줄을 목록이 눈에 띄게 하고, 상태 탭의 미확인 배지도 같은 기준으로
          * 센다 ({@code admin_checked_at IS NULL}).
          */
-        @Schema(description = "확인(상세 열람)한 주문인가", example = "false") boolean checked
+        @Schema(description = "확인(상세 열람)한 주문인가", example = "false") boolean checked,
+
+        @Schema(description = "비회원 주문인가", example = "false") boolean guest
 ) {
 
     public static AdminOrderSummaryResponse of(Order order, List<OrderItem> items, Shipment shipment) {
@@ -73,7 +75,8 @@ public record AdminOrderSummaryResponse(
                 order.getTotalAmount(),
                 shipment == null ? ShipmentResponse.pending() : ShipmentResponse.from(shipment),
                 awaiting,
-                order.getAdminCheckedAt() != null);
+                order.getAdminCheckedAt() != null,
+                order.isGuest());
     }
 
     /** "순금 골드바 3.75g 외 1건". 품목이 없으면(이론상) 빈 문자열이 아니라 안내를 둔다. */

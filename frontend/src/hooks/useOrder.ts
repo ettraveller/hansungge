@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import * as guestApi from '@/api/guest';
 import * as orderApi from '@/api/order';
 import { cartKeys } from '@/hooks/useCart';
 import type { OrderCreateInput, OrderListQuery } from '@/types/order';
@@ -77,6 +78,25 @@ export function useCreateOrder() {
       queryClient.invalidateQueries({ queryKey: cartKeys.all });
       queryClient.invalidateQueries({ queryKey: orderKeys.all });
     },
+  });
+}
+
+/** 비회원 주문서. 장바구니는 손님의 브라우저에 있어 여기서 무효화할 것이 없다. */
+export function useCreateGuestOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: guestApi.GuestOrderInput) => guestApi.createGuestOrder(input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+  });
+}
+
+/** 비회원 주문조회 — 인증한 번호의 주문. */
+export function useGuestOrders(enabled: boolean) {
+  return useQuery({
+    queryKey: [...orderKeys.all, 'guest-list'] as const,
+    queryFn: () => guestApi.fetchGuestOrders(0, 50),
+    enabled,
+    staleTime: 0,
   });
 }
 

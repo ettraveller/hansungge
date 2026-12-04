@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 
 import { Alert } from '@/components/admin/Alert';
 import { Button } from '@/components/admin/Button';
+import { ImageUploader } from '@/components/admin/ImageUploader';
+import { CATEGORY_ICONS, CategoryIcon } from '@/components/category/categoryIcons';
 import { Field, SelectInput, TextInput } from '@/components/admin/Field';
 import { Modal } from '@/components/admin/Modal';
 import { Panel } from '@/components/admin/Panel';
@@ -80,6 +82,7 @@ export function AdminCategoriesView() {
                 <tr>
                   <th className={styles.num}>ID</th>
                   <th>이름</th>
+                  <th>배너</th>
                   <th className={styles.num}>정렬</th>
                   <th>노출</th>
                   <th>수정 시각</th>
@@ -97,6 +100,9 @@ export function AdminCategoriesView() {
                           {category.name}
                         </span>
                       </span>
+                    </td>
+                    <td data-label="배너" className={styles.muted}>
+                      {category.bannerKey ? '있음' : '—'}
                     </td>
                     <td data-label="정렬" className={styles.num}>{category.sort}</td>
                     <td data-label="노출">
@@ -178,6 +184,11 @@ function CategoryDialog({
   );
   const [sort, setSort] = useState(String(target?.sort ?? 0));
   const [active, setActive] = useState(target?.active ?? true);
+  const [bannerKey, setBannerKey] = useState<string[]>(target?.bannerKey ? [target.bannerKey] : []);
+  const [bannerMobileKey, setBannerMobileKey] = useState<string[]>(
+    target?.bannerMobileKey ? [target.bannerMobileKey] : [],
+  );
+  const [icon, setIcon] = useState(target?.icon ?? '');
 
   const forbidden = target ? forbiddenParents(all, target.id) : new Set<number>();
   const options = flattenCategories(all).filter(({ category }) => !forbidden.has(category.id));
@@ -192,6 +203,9 @@ function CategoryDialog({
       name: name.trim(),
       sort: Number(sort),
       active,
+      bannerKey: bannerKey[0] ?? null,
+      bannerMobileKey: bannerMobileKey[0] ?? null,
+      icon: icon || null,
     };
     if (target) update.mutate({ id: target.id, input }, { onSuccess: onClose });
     else create.mutate(input, { onSuccess: onClose });
@@ -281,6 +295,57 @@ function CategoryDialog({
             </label>
           </Field>
         </div>
+
+        <Field
+          label="아이콘"
+          hint="상품 목록 위의 분류 아이콘 줄에 쓴다 (최상위 분류만 그 줄에 선다). 손을 올리면 강조색으로 바뀐다."
+        >
+          <div className={styles.iconPicker} role="radiogroup" aria-label="아이콘">
+            {CATEGORY_ICONS.map((def) => (
+              <button
+                key={def.name}
+                type="button"
+                role="radio"
+                aria-checked={icon === def.name}
+                title={def.label}
+                className={icon === def.name ? styles.iconChoiceOn : styles.iconChoice}
+                // 고른 것을 다시 누르면 푼다 — 비워 두면 기본 아이콘이 그려진다.
+                onClick={() => setIcon(icon === def.name ? '' : def.name)}
+              >
+                <CategoryIcon name={def.name} size={26} />
+                <span>{def.label}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <Field
+          label="서브 배너 (PC)"
+          hint="이 분류에 들어가면 상품 목록 맨 위에 걸린다. 권장 1280×320. 비워 두면 상위 분류의 배너를 쓰고, 그것도 없으면 배너 없이 보인다. 상단 메뉴를 펼쳤을 때 옆에 놓이는 사진으로도 쓴다."
+        >
+          <ImageUploader
+            value={bannerKey}
+            onChange={setBannerKey}
+            folder="banners"
+            max={1}
+            preview="tall"
+            emptyLabel="배너 사진을 끌어다 놓거나 클릭해서 선택하세요"
+          />
+        </Field>
+
+        <Field
+          label="서브 배너 (휴대폰)"
+          hint="선택. 권장 750×360. 비워 두면 PC 배너를 줄여서 보여 준다 — 글자가 든 배너는 작아져 읽기 어려울 수 있다."
+        >
+          <ImageUploader
+            value={bannerMobileKey}
+            onChange={setBannerMobileKey}
+            folder="banners"
+            max={1}
+            preview="tall"
+            emptyLabel="휴대폰용 배너 (선택)"
+          />
+        </Field>
       </div>
     </Modal>
   );

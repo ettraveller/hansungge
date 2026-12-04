@@ -8,6 +8,7 @@ import com.hanseongge.global.audit.AuditContext;
 import com.hanseongge.global.audit.AuditLog;
 import com.hanseongge.global.error.BusinessException;
 import com.hanseongge.global.error.ErrorCode;
+import com.hanseongge.global.util.SafeContent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,9 @@ public class CategoryService {
 
     /** 카테고리 계층 탐색 깊이 상한. 순환 데이터에서도 멈춘다. */
     private static final int MAX_DEPTH = 8;
+
+    private static final java.util.regex.Pattern ICON_NAME =
+            java.util.regex.Pattern.compile("^[a-z0-9-]{1,40}$");
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
@@ -96,11 +100,13 @@ public class CategoryService {
     @AuditLog(action = AuditActions.CATEGORY_CREATE,
               targetType = AuditActions.TARGET_CATEGORY,
               targetId = "#result.getId()")
-    public Category create(Long parentId, String name, int sort) {
+    public Category create(Long parentId, String name, int sort, CategoryLook look) {
         if (parentId != null) {
             find(parentId);   // 존재 확인. 없는 부모를 가리키는 카테고리를 만들지 않는다
         }
-        Category saved = categoryRepository.save(Category.create(parentId, name, sort));
+        Category category = Category.create(parentId, name, sort);
+        decorate(category, look);
+        Category saved = categoryRepository.save(category);
         log.info("[CATEGORY] 생성 id={} name={} parentId={}", saved.getId(), name, parentId);
         return saved;
     }
@@ -109,13 +115,41 @@ public class CategoryService {
     @AuditLog(action = AuditActions.CATEGORY_UPDATE,
               targetType = AuditActions.TARGET_CATEGORY,
               targetId = "#id")
-    public Category update(Long id, Long parentId, String name, int sort, boolean active) {
+    public Category update(Long id, Long parentId, String name, int sort, boolean active,
+                           CategoryLook look) {
         Category category = find(id);
         AuditContext.before(snapshot(category));
 
         validateParent(id, parentId);
         category.update(parentId, name, sort, active);
+        decorate(category, look);
         return category;
+    }
+
+    /**
+     * 배너와 아이콘 — 관리자가 저장하고 손님 화면에 그대로 나가는 값이다.
+     *
+     * <p>배너 키는 화면의 {@code <img src>} 로 들어간다. 올린 사진의 키만 받는다
+     * ({@link SafeContent}). 아이콘은 화면에 들어 있는 그림의 <b>이름</b>이라 영문 소문자와
+     * 숫자, 줄표만 받는다 — 이 값은 화면에서 이름표로만 쓰이지만, 모양을 묶어 두면
+     * 나중에 다른 자리에 쓰여도 안전하다.
+     */
+    private void decorate(Category category, CategoryLook look) {
+        if (look == null) {
+            return;
+        }
+        String icon = look.icon() == null ? "" : look.icon().trim();
+        if (!icon.isEmpty() && !ICON_NAME.matcher(icon).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "아이콘을 다시 골라 주세요.");
+        }
+        category.decorate(
+                SafeContent.imageKeyOrNull(look.bannerKey(), "카테고리 배너"),
+                SafeContent.imageKeyOrNull(look.bannerMobileKey(), "카테고리 휴대폰용 배너"),
+                icon.isEmpty() ? null : icon);
+    }
+
+    /** 배너와 아이콘 묶음. {@code null} 을 넘기면 건드리지 않는다. */
+    public record CategoryLook(String bannerKey, String bannerMobileKey, String icon) {
     }
 
     @Transactional
@@ -178,6 +212,9 @@ public class CategoryService {
         values.put("parentId", category.getParentId());
         values.put("sort", category.getSort());
         values.put("active", category.isActive());
+        values.put("bannerKey", category.getBannerKey());
+        values.put("bannerMobileKey", category.getBannerMobileKey());
+        values.put("icon", category.getIcon());
         return values;
     }
 }

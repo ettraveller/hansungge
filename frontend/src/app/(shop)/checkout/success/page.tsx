@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
-import { RequireMember } from '@/components/auth/RequireMember';
+import { OrdererGate } from '@/components/auth/OrdererGate';
 import { PageHead } from '@/components/ui/PageHead';
 import { PaymentSuccessView } from '@/views/PaymentResultView';
 
@@ -22,7 +22,7 @@ export default function PaymentSuccessPage() {
       {/* 바깥 여백은 페이지에서 준다 — 이유는 checkout/page.tsx 참조. */}
       <div className="wrap">
         <PageHead title="결제 완료" />
-        <RequireMember><PaymentSuccessView /></RequireMember>
+        <OrdererGate><PaymentSuccessView /></OrdererGate>
       </div>
     </Suspense>
   );

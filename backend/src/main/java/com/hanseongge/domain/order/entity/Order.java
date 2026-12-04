@@ -43,8 +43,24 @@ public class Order {
     @Column(name = "order_no", nullable = false, unique = true, length = 30)
     private String orderNo;
 
-    @Column(name = "user_id", nullable = false)
+    /** 회원 주문이면 회원 id. <b>비회원 주문이면 null</b> 이다 (V50). */
+    @Column(name = "user_id")
     private Long userId;
+
+    /** 주문한 사람. 비회원 주문에만 있다 — 받는 사람과 다를 수 있다. */
+    @Column(name = "orderer_name", length = 100)
+    private String ordererName;
+
+    /** 문자 인증을 통과한 번호 (숫자만). 비회원 주문의 주인이다. */
+    @Column(name = "orderer_phone", length = 30)
+    private String ordererPhone;
+
+    @Column(name = "orderer_email", length = 255)
+    private String ordererEmail;
+
+    /** 이용약관·비회원 개인정보 수집에 동의한 시각. 회원 주문은 비어 있다. */
+    @Column(name = "guest_consent_at")
+    private OffsetDateTime guestConsentAt;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -173,9 +189,41 @@ public class Order {
         return order;
     }
 
+    /**
+     * 비회원 주문으로 만든다 — 저장하기 전에 한 번 부른다.
+     *
+     * @param phone 문자 인증을 통과한 번호. 화면이 보낸 값을 넣지 않는다
+     */
+    public void assignGuest(String name, String phone, String email) {
+        if (this.userId != null) {
+            throw new IllegalStateException("회원 주문을 비회원 주문으로 바꿀 수 없다");
+        }
+        this.ordererName = name;
+        this.ordererPhone = phone;
+        this.ordererEmail = email;
+        this.guestConsentAt = this.orderedAt;
+    }
+
+    public boolean isGuest() {
+        return userId == null;
+    }
+
     /** 이 주문이 이 회원의 것인가. 남의 주문번호를 넣어 조회하는 경로를 막는다. */
     public void requireOwnedBy(Long userId) {
-        if (!this.userId.equals(userId)) {
+        requireOwnedBy(com.hanseongge.domain.order.service.OrderOwner.member(userId));
+    }
+
+    /**
+     * 이 주문이 이 사람의 것인가 — 회원이면 회원 id 로, 비회원이면 인증된 번호로 본다.
+     *
+     * <p>둘은 <b>서로 넘나들지 않는다.</b> 비회원 토큰은 비회원 주문만 연다 — 같은 번호를
+     * 쓰는 회원이 있어도 그 회원의 주문은 열리지 않는다. 문자 인증은 로그인이 아니다.
+     */
+    public void requireOwnedBy(com.hanseongge.domain.order.service.OrderOwner owner) {
+        boolean mine = owner.isGuest()
+                ? this.userId == null && owner.guestPhone().equals(this.ordererPhone)
+                : owner.userId().equals(this.userId);
+        if (!mine) {
             // 404 로 답한다. 403 은 "그 번호의 주문이 있긴 하다"를 알려준다.
             throw new BusinessException(ErrorCode.ORDER_NOT_FOUND);
         }

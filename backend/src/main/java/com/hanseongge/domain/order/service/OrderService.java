@@ -10,6 +10,7 @@ import com.hanseongge.domain.order.dto.OrderResponse;
 import com.hanseongge.domain.order.entity.Order;
 import com.hanseongge.domain.order.entity.OrderItem;
 import com.hanseongge.domain.order.entity.OrderItemComponent;
+import com.hanseongge.domain.order.entity.OrderStatus;
 import com.hanseongge.domain.order.entity.PaymentMethod;
 import com.hanseongge.domain.order.repository.OrderItemComponentRepository;
 import com.hanseongge.domain.order.repository.OrderItemRepository;
@@ -65,6 +66,9 @@ public class OrderService {
     /** 주문번호 충돌 시 재시도 횟수. 같은 날 같은 순번을 두 요청이 동시에 집을 때를 위한 것이다. */
     private static final int ORDER_NO_RETRY = 5;
 
+    /** 비회원 한 번호가 결제하지 않고 걸어 둘 수 있는 주문 수. */
+    private static final int GUEST_MAX_PENDING_ORDERS = 3;
+
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final OrderItemComponentRepository componentRepository;
@@ -89,14 +93,7 @@ public class OrderService {
      */
     @Transactional
     public OrderResponse createFromCart(Long userId, OrderCreateRequest request) {
-        // 동의한 판이 지금 판인가. 읽는 사이 규정이 개정됐으면 새 규정으로 다시 동의받는다 —
-        // "개정 전 내용에 동의한 주문"을 개정 후에 만들면 어느 쪽 규정도 댈 수 없게 된다.
-        long currentPolicyId = refundPolicyService.currentId();
-        if (!request.refundPolicyId().equals(currentPolicyId)) {
-            throw new BusinessException(ErrorCode.REFUND_POLICY_CHANGED,
-                    "개정 전 환불규정으로 주문 시도: agreed=" + request.refundPolicyId()
-                            + " current=" + currentPolicyId);
-        }
+        requireCurrentRefundPolicy(request);
 
         List<Priced> priced;
         if (request.directItem() != null) {
@@ -116,7 +113,80 @@ public class OrderService {
                 priced.add(price(cartItem));
             }
         }
+        return place(userId, null, request, priced);
+    }
 
+    /**
+     * 비회원 주문서를 만든다.
+     *
+     * <p>회원 주문과 <b>같은 값매김·재고·결제수단 판정</b>을 지난다 ({@link #place}). 다른 것은
+     * 품목이 어디서 오느냐뿐이다 — 회원은 서버의 장바구니, 비회원은 요청에 실린 목록
+     * (브라우저 쿠키의 장바구니 또는 바로 구매의 한 품목)이다. 어느 쪽이든 받는 것은
+     * 상품·옵션·수량뿐이고 금액은 여기서 매긴다.
+     *
+     * @param orderer 주문자. 번호는 문자 인증을 통과한 토큰의 것이어야 한다
+     */
+    @Transactional
+    public OrderResponse createForGuest(GuestOrderer orderer, OrderCreateRequest request,
+                                        List<OrderCreateRequest.DirectItem> requested) {
+        requireCurrentRefundPolicy(request);
+
+        // 결제하지 않은 주문도 재고를 쥐고 있다 (무통장은 입금 기한까지). 인증받은 번호 하나로
+        // 주문을 끝없이 걸어 두면 가게의 재고가 통째로 묶인다. 회원은 가입에 본인인증이
+        // 들지만 비회원은 문자 한 통이라, 여기서 수를 묶는다.
+        long pending = orderRepository.countByUserIdIsNullAndOrdererPhoneAndStatusIn(
+                orderer.phone(), List.of(OrderStatus.ORDER_CREATED, OrderStatus.PAYMENT_PENDING));
+        if (pending >= GUEST_MAX_PENDING_ORDERS) {
+            throw new BusinessException(ErrorCode.GUEST_TOO_MANY_PENDING_ORDERS);
+        }
+
+        // 같은 규격이 두 줄로 오면 한 줄로 합친다. 따로 두면 줄마다 "재고가 남았다"고 보고
+        // 합쳐서는 모자란 주문이 재고 차감에서야 걸린다.
+        Map<String, OrderCreateRequest.DirectItem> merged = new java.util.LinkedHashMap<>();
+        for (OrderCreateRequest.DirectItem item : requested) {
+            merged.merge(item.productId() + ":" + item.optionId(), item,
+                    (a, b) -> new OrderCreateRequest.DirectItem(
+                            a.productId(), a.optionId(), a.quantity() + b.quantity()));
+        }
+        if (merged.isEmpty()) {
+            throw new BusinessException(ErrorCode.ORDER_NOTHING_TO_ORDER);
+        }
+
+        lockOptions(merged.values().stream().map(OrderCreateRequest.DirectItem::optionId).toList());
+        List<Priced> priced = new ArrayList<>(merged.size());
+        for (OrderCreateRequest.DirectItem item : merged.values()) {
+            // 장바구니는 담을 때 감춘 상품을 거르지만 이 목록은 화면이 보낸 것이다.
+            // 번호를 하나씩 넣어 숨긴 상품을 주문으로 확인하는 길을 막는다.
+            Product product = item.productId() == null ? null
+                    : productRepository.findById(item.productId()).orElse(null);
+            if (product == null || !product.isVisible()) {
+                throw new BusinessException(ErrorCode.ORDER_ITEM_UNAVAILABLE);
+            }
+            priced.add(price(item.productId(), item.optionId(), item.quantity()));
+        }
+        return place(null, orderer, request, priced);
+    }
+
+    /** 동의한 환불규정이 지금 판인가. */
+    private void requireCurrentRefundPolicy(OrderCreateRequest request) {
+        // 동의한 판이 지금 판인가. 읽는 사이 규정이 개정됐으면 새 규정으로 다시 동의받는다 —
+        // "개정 전 내용에 동의한 주문"을 개정 후에 만들면 어느 쪽 규정도 댈 수 없게 된다.
+        long currentPolicyId = refundPolicyService.currentId();
+        if (!request.refundPolicyId().equals(currentPolicyId)) {
+            throw new BusinessException(ErrorCode.REFUND_POLICY_CHANGED,
+                    "개정 전 환불규정으로 주문 시도: agreed=" + request.refundPolicyId()
+                            + " current=" + currentPolicyId);
+        }
+    }
+
+    /**
+     * 값매김이 끝난 품목으로 주문서를 만든다. 회원 주문과 비회원 주문이 함께 지난다.
+     *
+     * @param userId  회원 주문이면 회원 id, 비회원이면 null
+     * @param orderer 비회원 주문이면 주문자, 회원이면 null
+     */
+    private OrderResponse place(Long userId, GuestOrderer orderer, OrderCreateRequest request,
+                                List<Priced> priced) {
         BigDecimal itemsTotal = BigDecimal.ZERO;
         for (Priced line : priced) {
             itemsTotal = itemsTotal.add(line.quote().totalFor(line.quantity()).value());
@@ -132,7 +202,7 @@ public class OrderService {
         }
 
         BigDecimal shippingFee = shippingFeeFor(itemsTotal);
-        Order order = saveWithOrderNo(userId, itemsTotal, shippingFee, request,
+        Order order = saveWithOrderNo(userId, orderer, itemsTotal, shippingFee, request,
                 paymentMethod, depositorName, depositDueAt);
 
         List<OrderItem> items = new ArrayList<>(priced.size());
@@ -158,8 +228,10 @@ public class OrderService {
         // 그 지점에서 대부분 떠난다. 비우는 일은 결제가 승인된 뒤에 한다
         // ({@code PaymentService.settle}).
 
-        log.info("[ORDER] 주문서 생성 orderNo={} userId={} amount={} lines={}",
-                order.getOrderNo(), userId, order.getTotalAmount(), items.size());
+        log.info("[ORDER] 주문서 생성 orderNo={} {} amount={} lines={}",
+                order.getOrderNo(),
+                orderer == null ? "userId=" + userId : OrderOwner.guest(orderer.phone()).describe(),
+                order.getTotalAmount(), items.size());
         return OrderResponse.of(order, items);
     }
 
@@ -171,6 +243,10 @@ public class OrderService {
      */
     @Transactional
     public void clearOrdered(Long userId, List<OrderItem> items) {
+        if (userId == null) {
+            // 비회원 주문이다. 장바구니는 손님의 브라우저(쿠키)에 있고, 화면이 비운다.
+            return;
+        }
         Cart cart = cartRepository.findByUserId(userId).orElse(null);
         if (cart == null || items.isEmpty()) {
             return;
@@ -348,9 +424,32 @@ public class OrderService {
                 byOrder.getOrDefault(order.getId(), List.of()), thumbnails));
     }
 
+    /** 비회원 주문조회 — 인증한 번호로 한 비회원 주문. */
+    @Transactional(readOnly = true)
+    public Page<OrderResponse> listGuest(OrderOwner owner, Pageable pageable) {
+        Page<Order> orders = orderRepository
+                .findByUserIdIsNullAndOrdererPhoneOrderByOrderedAtDescIdDesc(owner.guestPhone(), pageable);
+        if (orders.isEmpty()) {
+            return orders.map(order -> OrderResponse.of(order, List.of()));
+        }
+        List<OrderItem> items = orderItemRepository
+                .findByOrderIdInOrderByIdAsc(orders.getContent().stream().map(Order::getId).toList());
+        Map<Long, List<OrderItem>> byOrder = items.stream()
+                .collect(Collectors.groupingBy(OrderItem::getOrderId));
+        Map<Long, String> thumbnails = thumbnailsOf(items);
+
+        return orders.map(order -> OrderResponse.of(order,
+                byOrder.getOrDefault(order.getId(), List.of()), thumbnails));
+    }
+
     @Transactional(readOnly = true)
     public OrderResponse getMine(Long userId, String orderNo) {
-        Order order = requireOrder(userId, orderNo);
+        return getMine(OrderOwner.member(userId), orderNo);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getMine(OrderOwner owner, String orderNo) {
+        Order order = requireOrder(owner, orderNo);
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
         return OrderResponse.of(order, items, thumbnailsOf(items));
     }
@@ -382,9 +481,14 @@ public class OrderService {
     /** 조회용. 남의 주문이면 404 다. 상태를 바꿀 때는 {@link #requireOrderForUpdate} 를 쓴다. */
     @Transactional(readOnly = true)
     public Order requireOrder(Long userId, String orderNo) {
+        return requireOrder(OrderOwner.member(userId), orderNo);
+    }
+
+    @Transactional(readOnly = true)
+    public Order requireOrder(OrderOwner owner, String orderNo) {
         Order order = orderRepository.findByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
-        order.requireOwnedBy(userId);
+        order.requireOwnedBy(owner);
         return order;
     }
 
@@ -397,9 +501,14 @@ public class OrderService {
      */
     @Transactional
     public Order requireOrderForUpdate(Long userId, String orderNo) {
+        return requireOrderForUpdate(OrderOwner.member(userId), orderNo);
+    }
+
+    @Transactional
+    public Order requireOrderForUpdate(OrderOwner owner, String orderNo) {
         Order order = orderRepository.findForUpdateByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
-        order.requireOwnedBy(userId);
+        order.requireOwnedBy(owner);
         return order;
     }
 
@@ -410,13 +519,18 @@ public class OrderService {
     /** 결제 전 주문을 고객이 스스로 취소한다. 가져갔던 재고를 돌려준다. */
     @Transactional
     public OrderResponse cancel(Long userId, String orderNo) {
-        Order order = requireOrderForUpdate(userId, orderNo);
+        return cancel(OrderOwner.member(userId), orderNo);
+    }
+
+    @Transactional
+    public OrderResponse cancel(OrderOwner owner, String orderNo) {
+        Order order = requireOrderForUpdate(owner, orderNo);
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
 
         order.cancel();
         restoreStock(items);
 
-        log.info("[ORDER] 주문 취소 orderNo={} userId={}", orderNo, userId);
+        log.info("[ORDER] 주문 취소 orderNo={} {}", orderNo, owner.describe());
         return OrderResponse.of(order, items);
     }
 
@@ -485,7 +599,8 @@ public class OrderService {
      * <p>PG 에도 이 번호가 올라간다. 사람이 전화로 읽을 수 있어야 해서 UUID 를 쓰지 않는다.
      * 대신 순번이라 동시 요청이 같은 번호를 집을 수 있어, 유니크 위반이면 다시 센다.
      */
-    private Order saveWithOrderNo(Long userId, BigDecimal itemsTotal, BigDecimal shippingFee,
+    private Order saveWithOrderNo(Long userId, GuestOrderer orderer,
+                                  BigDecimal itemsTotal, BigDecimal shippingFee,
                                   OrderCreateRequest request, PaymentMethod paymentMethod,
                                   String depositorName, OffsetDateTime depositDueAt) {
         String prefix = ORDER_NO_PREFIX + LocalDate.now().format(ORDER_NO_DATE) + "-";
@@ -495,13 +610,17 @@ public class OrderService {
             long todayCount = orderRepository.countByOrderNoStartingWith(prefix);
             String orderNo = prefix + String.format("%06d", todayCount + 1 + attempt);
             try {
-                return orderRepository.saveAndFlush(Order.create(orderNo, userId,
+                Order order = Order.create(orderNo, userId,
                         itemsTotal, shippingFee,
                         request.receiverName().trim(), request.receiverPhone().trim(),
                         request.zipcode().trim(), request.address1().trim(),
                         blankToNull(request.address2()), blankToNull(request.orderMemo()),
                         request.withdrawalConsent(), request.refundPolicyId(),
-                        paymentMethod, depositorName, depositDueAt));
+                        paymentMethod, depositorName, depositDueAt);
+                if (orderer != null) {
+                    order.assignGuest(orderer.name(), orderer.phone(), orderer.email());
+                }
+                return orderRepository.saveAndFlush(order);
             } catch (DataIntegrityViolationException e) {
                 last = e;
                 log.warn("[ORDER] 주문번호 충돌 {}. 다시 채번한다 ({}회차)", orderNo, attempt + 1);

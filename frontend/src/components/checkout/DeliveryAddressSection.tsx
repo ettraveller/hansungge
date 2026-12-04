@@ -47,6 +47,8 @@ interface Props {
   onChoose: (choice: number | 'new') => void;
   saveForNext: boolean;
   onSaveForNextChange: (value: boolean) => void;
+  /** 주소록에 저장할 수 있는가. 비회원은 주소록이 없어 「다음에도 사용」을 그리지 않는다 */
+  canSave?: boolean;
 }
 
 /**
@@ -71,6 +73,7 @@ export function DeliveryAddressSection({
   onChoose,
   saveForNext,
   onSaveForNextChange,
+  canSave = true,
 }: Props) {
   const remove = useDeleteAddress();
   const mounted = useIsBrowser();
@@ -209,14 +212,16 @@ export function DeliveryAddressSection({
             />
           </div>
 
-          <label className={styles.saveRow}>
-            <input
-              type="checkbox"
-              checked={saveForNext}
-              onChange={(e) => onSaveForNextChange(e.target.checked)}
-            />
-            다음에도 사용할게요
-          </label>
+          {canSave && (
+            <label className={styles.saveRow}>
+              <input
+                type="checkbox"
+                checked={saveForNext}
+                onChange={(e) => onSaveForNextChange(e.target.checked)}
+              />
+              다음에도 사용할게요
+            </label>
+          )}
         </div>
       )}
 

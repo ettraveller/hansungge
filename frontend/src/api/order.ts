@@ -1,5 +1,9 @@
 import { authed } from '@/api/authedClient';
-import { request } from '@/api/client';
+import { previewGuestCart } from '@/api/cart';
+import { request, type RequestOptions } from '@/api/client';
+import { guestRequest } from '@/api/guest';
+import { guestSession } from '@/stores/guestSession';
+import { userAuth } from '@/stores/useUserAuthStore';
 import type { Cart } from '@/types/cart';
 import type {
   Order,
@@ -17,6 +21,26 @@ import type {
  * 얼마인지는 서버가 그 시점 시세로 다시 계산한다 (원칙 P1). 그래서 이 파일에 금액
  * 파라미터가 하나도 없다 — 결제 승인에서조차 없다.
  */
+
+/**
+ * 지금 주문을 여는 사람이 비회원인가.
+ *
+ * <p>로그인한 회원이면 언제나 회원이다 — 비회원 세션이 남아 있어도 쓰지 않는다.
+ * 이 판단은 화면이 세션 복원을 기다린 뒤에만 불린다 ({@code OrdererGate}·{@code RequireMember}).
+ */
+export function isGuestOrderer(): boolean {
+  return userAuth.accessToken() == null && guestSession.read() != null;
+}
+
+/**
+ * 주문·결제 호출을 주인에 맞는 길로 보낸다.
+ *
+ * <p>회원은 {@code /api/v1/…}, 비회원은 {@code /api/v1/guest/…} 다. 서버에서는 같은
+ * 서비스를 지나고 응답 모양도 같아서, 이 아래 화면은 어느 쪽인지 모른 채 그린다.
+ */
+function owned<T>(memberPath: string, guestPath: string, options?: RequestOptions) {
+  return isGuestOrderer() ? guestRequest<T>(guestPath, options) : authed<T>(memberPath, options);
+}
 
 /** 장바구니 전체를(directItem 이 있으면 그 한 품목만) 주문서로 만든다. */
 export function createOrder(input: OrderCreateInput) {
@@ -78,6 +102,8 @@ export function fetchDirectPreview(draft: DirectOrderDraft) {
     quantity: String(draft.quantity),
   });
   if (draft.optionId != null) params.set('optionId', String(draft.optionId));
+  // 로그인하지 않았으면 비회원 미리보기를 쓴다 — 같은 값매김을 지나고 모양도 같다.
+  if (userAuth.accessToken() == null) return previewGuestCart([draft]);
   return authed<Cart>(`/api/v1/orders/direct-preview?${params.toString()}`);
 }
 
@@ -99,7 +125,8 @@ export function fetchOrders(query: OrderListQuery = {}) {
 }
 
 export function fetchOrder(orderNo: string) {
-  return authed<Order>(`/api/v1/orders/${encodeURIComponent(orderNo)}`);
+  const no = encodeURIComponent(orderNo);
+  return owned<Order>(`/api/v1/orders/${no}`, `/api/v1/guest/orders/${no}`);
 }
 
 /**
@@ -109,11 +136,15 @@ export function fetchOrder(orderNo: string) {
  * 이것만 다시 물어 송장번호를 갱신할 수 있다.
  */
 export function fetchShipment(orderNo: string) {
-  return authed<Shipment>(`/api/v1/orders/${encodeURIComponent(orderNo)}/shipment`);
+  const no = encodeURIComponent(orderNo);
+  return owned<Shipment>(`/api/v1/orders/${no}/shipment`, `/api/v1/guest/orders/${no}/shipment`);
 }
 
 export function cancelOrder(orderNo: string) {
-  return authed<Order>(`/api/v1/orders/${encodeURIComponent(orderNo)}/cancel`, { method: 'POST' });
+  const no = encodeURIComponent(orderNo);
+  return owned<Order>(`/api/v1/orders/${no}/cancel`, `/api/v1/guest/orders/${no}/cancel`, {
+    method: 'POST',
+  });
 }
 
 /** 결제 설정. 로그인 전에도 부를 수 있어 authed 가 아니다. */
@@ -123,7 +154,10 @@ export function fetchPaymentConfig() {
 
 /** 결제창을 띄우기 직전 — 주문을 "결제 진행 중"으로 옮긴다. */
 export function readyPayment(orderNo: string) {
-  return authed<Order>(`/api/v1/payments/${encodeURIComponent(orderNo)}/ready`, { method: 'POST' });
+  const no = encodeURIComponent(orderNo);
+  return owned<Order>(`/api/v1/payments/${no}/ready`, `/api/v1/guest/payments/${no}/ready`, {
+    method: 'POST',
+  });
 }
 
 /**
@@ -133,13 +167,19 @@ export function readyPayment(orderNo: string) {
  * 서버가 주문번호로 DB 금액을 찾아 그것으로 승인한다.
  */
 export function confirmPayment(input: { orderNo: string; paymentKey: string }) {
-  return authed<Order>('/api/v1/payments/confirm', { method: 'POST', body: input });
+  return owned<Order>('/api/v1/payments/confirm', '/api/v1/guest/payments/confirm', {
+    method: 'POST',
+    body: input,
+  });
 }
 
 /** 결제창에서 취소·실패했을 때. 주문은 살아 있어 다른 수단으로 다시 낼 수 있다. */
 export function failPayment(orderNo: string, reason?: string) {
   const query = reason ? `?reason=${encodeURIComponent(reason)}` : '';
-  return authed<void>(`/api/v1/payments/${encodeURIComponent(orderNo)}/fail${query}`, {
-    method: 'POST',
-  });
+  const no = encodeURIComponent(orderNo);
+  return owned<void>(
+    `/api/v1/payments/${no}/fail${query}`,
+    `/api/v1/guest/payments/${no}/fail${query}`,
+    { method: 'POST' },
+  );
 }

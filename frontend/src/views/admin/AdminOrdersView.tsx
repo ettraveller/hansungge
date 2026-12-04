@@ -108,7 +108,7 @@ export function AdminOrdersView() {
               style={{ maxWidth: 280 }}
               type="search"
               value={keyword}
-              placeholder="주문번호 또는 받는 분"
+              placeholder="주문번호 · 받는 분 · 비회원 주문자·휴대폰"
               aria-label="주문번호 또는 받는 분"
               onChange={(e) => setKeyword(e.target.value)}
             />
@@ -191,7 +191,10 @@ function OrderRow({ row }: { row: AdminOrderSummary }) {
       <td data-label="주문일시" className={styles.muted}>
         {formatDateTime(row.orderedAt)}
       </td>
-      <td data-label="받는 분">{row.receiverName}</td>
+      <td data-label="받는 분">
+        {row.receiverName}
+        {row.guest && <span className={styles.muted}> · 비회원</span>}
+      </td>
       <td data-label="상품" className={styles.muted}>
         {row.orderName}
       </td>

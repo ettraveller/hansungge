@@ -56,9 +56,15 @@ public class ShipmentService {
      */
     @Transactional(readOnly = true)
     public ShipmentResponse mine(Long userId, String orderNo) {
+        return mine(com.hanseongge.domain.order.service.OrderOwner.member(userId), orderNo);
+    }
+
+    /** 내 주문의 배송 — 회원과 비회원이 함께 지난다. 남의 주문은 404 다. */
+    @Transactional(readOnly = true)
+    public ShipmentResponse mine(com.hanseongge.domain.order.service.OrderOwner owner, String orderNo) {
         Order order = orderRepository.findByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
-        order.requireOwnedBy(userId);
+        order.requireOwnedBy(owner);
 
         return shipmentRepository.findByOrderId(order.getId())
                 .map(ShipmentResponse::from)

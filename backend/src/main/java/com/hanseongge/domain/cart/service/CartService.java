@@ -2,6 +2,7 @@ package com.hanseongge.domain.cart.service;
 
 import com.hanseongge.domain.cart.dto.CartItemResponse;
 import com.hanseongge.domain.cart.dto.CartResponse;
+import com.hanseongge.domain.cart.dto.GuestCartPreviewRequest;
 import com.hanseongge.domain.cart.entity.Cart;
 import com.hanseongge.domain.cart.entity.CartItem;
 import com.hanseongge.domain.cart.repository.CartItemRepository;
@@ -23,7 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 장바구니 (개발계획 §13.6).
@@ -134,6 +137,71 @@ public class CartService {
                 ? line.lineAmount()
                 : BigDecimal.ZERO;
         return CartResponse.of(List.of(line), subtotal, orderService.shippingFeeFor(subtotal));
+    }
+
+    /**
+     * 비회원 장바구니 미리보기 — 쿠키에 담아 둔 줄을 지금 시세로 계산해 돌려준다.
+     *
+     * <p>모양은 회원 장바구니({@link #view})와 같다. 화면이 한 코드로 그리고, 금액은
+     * 여기서만 나온다 (원칙 P1). <b>아무것도 저장하지 않는다</b> — 익명 장바구니를
+     * 서버에 두지 않기 위해 쿠키로 간 것이다.
+     *
+     * <h2>보이지 않는 상품은 줄째 뺀다</h2>
+     * 로그인 없이 부르는 자리다. 숨긴 상품을 「판매하지 않는 상품」 줄로 돌려주면 번호를
+     * 하나씩 넣어 숨긴 상품의 이름과 사진을 읽어 낼 수 있다. 상품 화면이 404 로 답하는
+     * 것과 같은 기준({@link Product#isVisible})으로, 없는 상품과 똑같이 뺀다. 꺼진 옵션·
+     * 남의 상품 옵션도 뺀다. 화면은 돌아온 줄로 쿠키를 다시 적는다.
+     *
+     * <p>품절·시세문의·재고 부족은 회원 장바구니처럼 줄에 표시해서 돌려준다 — 그것은
+     * 상품 화면에도 보이는 사실이다.
+     */
+    @Transactional(readOnly = true)
+    public CartResponse guestPreview(List<GuestCartPreviewRequest.Line> requested) {
+        // 같은 상품·옵션이 두 줄이면 한 줄로 합친다 (옵션을 비운 줄과 기본 옵션 줄이 같다).
+        Map<Long, CartItemResponse> lines = new LinkedHashMap<>();
+        Map<Long, Integer> quantities = new LinkedHashMap<>();
+        Map<Long, Product> products = new LinkedHashMap<>();
+        Map<Long, ProductOption> chosen = new LinkedHashMap<>();
+
+        for (GuestCartPreviewRequest.Line line : requested) {
+            Product product = productRepository.findById(line.productId()).orElse(null);
+            if (product == null || !product.isVisible()) {
+                continue;
+            }
+            ProductOption option = optionRepository
+                    .findByProductIdAndActiveTrueOrderBySortAscIdAsc(product.getId()).stream()
+                    .filter(o -> line.optionId() == null || o.getId().equals(line.optionId()))
+                    .findFirst()
+                    .orElse(null);
+            if (option == null) {
+                continue;
+            }
+            int quantity = Math.min(
+                    quantities.getOrDefault(option.getId(), 0) + line.quantity(),
+                    maxQuantityOf(product));
+            quantities.put(option.getId(), quantity);
+            products.put(option.getId(), product);
+            chosen.put(option.getId(), option);
+        }
+
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
+            Product product = products.get(entry.getKey());
+            ProductOption option = chosen.get(entry.getKey());
+            PriceQuote quote = priceCalculationService.quote(product.getId(), option.getId());
+            CartItemResponse line = CartItemResponse.preview(
+                    product, option, quote, entry.getValue(), option.getStock());
+            lines.put(entry.getKey(), line);
+            if (line.orderable() && line.lineAmount() != null) {
+                subtotal = subtotal.add(line.lineAmount());
+            }
+        }
+
+        if (lines.isEmpty()) {
+            return CartResponse.empty();
+        }
+        return CartResponse.of(List.copyOf(lines.values()), subtotal,
+                orderService.shippingFeeFor(subtotal));
     }
 
     /** 헤더 배지용. 줄 수만 필요할 때 가격 계산까지 돌리지 않는다. */

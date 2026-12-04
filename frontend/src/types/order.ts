@@ -85,6 +85,12 @@ export interface Order {
   depositorName?: string | null;
   /** 입금 기한. <b>지나면 주문이 자동 취소된다</b> (2026-11-05). 고객 화면에도 적혀 있다 */
   depositDueAt?: string | null;
+  /** 비회원 주문인가 */
+  guest?: boolean;
+  /** 주문자 — 비회원 주문에만 있다. 받는 분과 다를 수 있다 */
+  ordererName?: string | null;
+  ordererPhone?: string | null;
+  ordererEmail?: string | null;
 }
 
 /**

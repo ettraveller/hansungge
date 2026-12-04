@@ -31,6 +31,12 @@ export interface Category {
   name: string;
   sort: number;
   active: boolean;
+  /** 분류 화면 맨 위 배너의 미디어 키. 없으면 오지 않는다 */
+  bannerKey?: string | null;
+  /** 휴대폰용 배너. 없으면 {@link bannerKey} 를 같이 쓴다 */
+  bannerMobileKey?: string | null;
+  /** 아이콘 이름 ({@code components/category/categoryIcons}) */
+  icon?: string | null;
   updatedAt: string;
 }
 

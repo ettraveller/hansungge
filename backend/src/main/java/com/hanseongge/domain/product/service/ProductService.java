@@ -92,6 +92,12 @@ public class ProductService {
         return productRepository.search(toQuery(condition, visibleOnly), pageable);
     }
 
+    /** 조건에 맞는 상품 전부 (진열 순서, {@code limit} 개까지). 가격순·인기순 정렬에 쓴다. */
+    @Transactional(readOnly = true)
+    public List<Product> searchAll(ProductSearchCondition condition, boolean visibleOnly, int limit) {
+        return productRepository.findAllMatching(toQuery(condition, visibleOnly), limit);
+    }
+
     private ProductQuery toQuery(ProductSearchCondition condition, boolean visibleOnly) {
         if (condition == null) {
             return new ProductQuery(List.of(), null, null, null, null, null, visibleOnly);

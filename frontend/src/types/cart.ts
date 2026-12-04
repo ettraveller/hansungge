@@ -18,7 +18,8 @@ import type { MetalType } from '@/types/price';
  * 0 이 오는 경로는 없다.
  */
 export interface CartItem {
-  id: number;
+  /** 저장된 줄의 번호. 비회원 미리보기·바로 구매 미리보기에는 없다 */
+  id?: number | null;
   productId: number;
   optionId: number;
   productName: string;

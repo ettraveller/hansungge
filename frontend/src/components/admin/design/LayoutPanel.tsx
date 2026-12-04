@@ -11,9 +11,10 @@ import {
   type SiteDesign,
 } from '@/api/siteDesign';
 import styles from '../admin.module.css';
+import { HeroFields } from './HeroFields';
 
 /**
- * 메인 구성 — 구역의 차례, 내걸기, 제목.
+ * 메인 구성 — 배너 자리의 크기, 구역의 차례, 내걸기, 제목.
  *
  * <h2>구역 단위로만 옮긴다</h2>
  * 요소를 아무 데나 끌어다 놓게 하지 않는다. 시세판·상품처럼 금액이 걸린 구역은
@@ -21,7 +22,8 @@ import styles from '../admin.module.css';
  * 차례와 내걸기, 제목만 열어 두면 실제로 바꾸고 싶은 것의 대부분이 덮인다.
  *
  * <h2>배너는 목록에 없다</h2>
- * 언제나 맨 위다. 「배너」 탭에서 따로 고친다.
+ * 언제나 맨 위다. 무엇을 거는지는 「배너」 탭에서 고치고, 여기서는 그 자리의 높이와
+ * 시세를 옆에 함께 보일지만 정한다 ({@link HeroFields}).
  */
 export function LayoutPanel({
   design,
@@ -54,9 +56,18 @@ export function LayoutPanel({
   return (
     <Panel
       title="메인 구성"
-      note="메인 화면에 쌓이는 구역의 차례다. 배너는 언제나 맨 위에 있다."
+      note="배너 자리의 크기와, 그 아래 메인 화면에 쌓이는 구역의 차례다. 배너는 언제나 맨 위에 있다."
       actions={actions}
     >
+      {/* 배너 자리는 차례를 바꿀 수 없어 목록 밖, 맨 위에 둔다. */}
+      <div className={styles.sectionRows} style={{ marginBottom: 10 }}>
+        <HeroFields
+          hero={design.hero}
+          disabled={disabled}
+          onChange={(hero) => onChange({ ...design, hero })}
+        />
+      </div>
+
       <ol className={styles.sectionRows}>
         {sections.map((section, index) => {
           const meta = SECTION_META[section.key];

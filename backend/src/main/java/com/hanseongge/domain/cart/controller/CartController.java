@@ -3,6 +3,7 @@ package com.hanseongge.domain.cart.controller;
 import com.hanseongge.domain.cart.dto.AddCartItemRequest;
 import com.hanseongge.domain.cart.dto.CartResponse;
 import com.hanseongge.domain.cart.dto.ChangeQuantityRequest;
+import com.hanseongge.domain.cart.dto.GuestCartPreviewRequest;
 import com.hanseongge.domain.cart.service.CartService;
 import com.hanseongge.global.auth.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,10 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * 장바구니 API. 전 구간 로그인 필요.
+ * 장바구니 API. 비회원 미리보기 하나를 빼고 전부 로그인 필요.
  *
- * <p>비회원 장바구니는 만들지 않는다 — 브라우저에만 있는 장바구니는 기기를 바꾸면
- * 사라지고, 서버에 두면 익명 데이터를 무한정 보관하게 된다.
+ * <p>비회원 장바구니는 <b>서버에 두지 않는다</b> — 익명 데이터를 무한정 보관하게 된다.
+ * 브라우저 쿠키에 상품·옵션·수량만 두고(쿠키 허용에 동의한 손님만), 금액은
+ * {@code guest-preview} 가 그때그때 계산한다 (2026-12-03 고객사 요청).
  *
  * <p>변경 후에는 장바구니 <b>전체</b>를 돌려준다. 한 줄만 돌려주면 화면이 합계·안내
  * 문구를 직접 다시 계산해야 하고, 그러면 서버 계산과 갈라진다 (원칙 P1).
@@ -45,6 +47,22 @@ public class CartController {
     @GetMapping
     public ResponseEntity<CartResponse> view(@AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(cartService.view(principal.id()));
+    }
+
+    /**
+     * 비회원 장바구니 미리보기. <b>로그인 없이 열린다</b> (SecurityConfig).
+     *
+     * <p>비회원 장바구니는 브라우저 쿠키에만 있다 — 서버에는 익명 데이터를 두지 않는다.
+     * 쿠키에는 상품·옵션·수량뿐이라, 화면이 금액을 보여 주려면 여기에 물어야 한다.
+     * 주문은 여전히 로그인이 필요하고, 로그인하면 쿠키의 줄이 회원 장바구니로 옮겨진다.
+     */
+    @Operation(summary = "비회원 장바구니 미리보기",
+            description = "쿠키에 담아 둔 상품·옵션·수량을 받아 지금 시세로 계산한 장바구니를 돌려준다. "
+                    + "저장하지 않는다. 보이지 않는 상품은 응답에서 빠진다.")
+    @PostMapping("/guest-preview")
+    public ResponseEntity<CartResponse> guestPreview(
+            @Valid @RequestBody GuestCartPreviewRequest request) {
+        return ResponseEntity.ok(cartService.guestPreview(request.items()));
     }
 
     @Operation(summary = "장바구니 개수", description = "헤더 배지용. 가격 계산 없이 줄 수만 센다.")

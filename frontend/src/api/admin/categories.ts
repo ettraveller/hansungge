@@ -11,6 +11,10 @@ export interface CategoryInput {
   name: string;
   sort: number;
   active?: boolean;
+  /** 올린 사진의 키. 비우면(null) 배너를 내린다 */
+  bannerKey?: string | null;
+  bannerMobileKey?: string | null;
+  icon?: string | null;
 }
 
 export function createCategory(input: CategoryInput) {

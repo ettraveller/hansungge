@@ -1,7 +1,7 @@
 import { api } from '@/api/client';
 
 /**
- * 화면 꾸미기 — 메인 구역의 차례·제목과 구역별 색.
+ * 화면 꾸미기 — 메인 구역의 차례·제목과 구역별 색, 맨 위 배너 자리의 크기.
  *
  * <p>원천은 백엔드의 {@code SiteDesignService} 다. 구역 이름({@link SectionKey})과 색
  * 자리 이름({@link ColorKey})은 그쪽 목록과 같아야 한다 — 서버는 모르는 이름을 버린다.
@@ -35,11 +35,45 @@ export type ColorKey =
   | 'footerBg'
   | 'footerFg';
 
+/**
+ * 맨 위 배너 자리의 모양.
+ *
+ * <p>무엇을 거는지는 「배너」 탭이, 얼마나 크게 거는지는 여기가 맡는다.
+ */
+export interface HeroDesign {
+  /** 배너 옆(휴대폰은 바로 아래)에 오늘의 시세를 함께 보인다 */
+  withPrice: boolean;
+  /** PC 에서의 배너 높이(px) */
+  height: number;
+  /** 휴대폰에서의 배너 높이(px) */
+  mobileHeight: number;
+}
+
 export interface SiteDesign {
   sections: DesignSection[];
   /** 자리 이름 → #rrggbb. 빈 값은 기본색 */
   colors: Record<ColorKey, string>;
+  hero: HeroDesign;
 }
+
+/**
+ * 배너 높이의 기본값과 범위. 서버({@code SiteDesignService})와 같은 숫자다.
+ *
+ * <p>범위의 뜻 — PC 는 280px 아래로 내려가면 시세 다섯 줄이 옆 칸에 다 서지 못하고,
+ * 640px 을 넘으면 노트북 첫 화면을 배너 혼자 먹는다. 휴대폰은 배너와 시세가
+ * <b>한 화면에 같이 보이는 것</b>이 목적이라 360px 에서 멈춘다.
+ */
+export const HERO_LIMITS = {
+  height: { min: 280, max: 640, fallback: 460 },
+  mobileHeight: { min: 140, max: 360, fallback: 200 },
+  step: 20,
+} as const;
+
+export const DEFAULT_HERO: HeroDesign = {
+  withPrice: true,
+  height: HERO_LIMITS.height.fallback,
+  mobileHeight: HERO_LIMITS.mobileHeight.fallback,
+};
 
 /** 구역마다의 이름과 기본 글. 관리자 화면의 목록과 손님 화면의 기본값이 같이 쓴다. */
 export const SECTION_META: Record<
@@ -113,7 +147,15 @@ const EMPTY_COLORS = Object.fromEntries(COLOR_META.map((c) => [c.key, ''])) as R
 export const DEFAULT_DESIGN: SiteDesign = {
   sections: SECTION_ORDER.map((key) => ({ key, on: true, title: '', desc: '' })),
   colors: EMPTY_COLORS,
+  hero: DEFAULT_HERO,
 };
+
+/** 높이 한 칸. 숫자가 아니면 기본값, 벗어나면 범위 안으로, 어중간하면 눈금에 맞춘다. */
+function heroHeight(value: unknown, limit: { min: number; max: number; fallback: number }): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return limit.fallback;
+  const clamped = Math.max(limit.min, Math.min(limit.max, value));
+  return Math.round(clamped / HERO_LIMITS.step) * HERO_LIMITS.step;
+}
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -147,7 +189,16 @@ export function normalizeDesign(raw: unknown): SiteDesign {
     const value = (input.colors as Record<string, unknown> | undefined)?.[key];
     if (typeof value === 'string' && HEX.test(value)) colors[key] = value.toLowerCase();
   }
-  return { sections, colors };
+
+  // 높이는 손님 화면의 style 에 숫자로 들어간다. 숫자만, 범위 안에서만 받는다.
+  // 이 칸이 생기기 전에 저장된 설정에는 hero 가 없다 — 그때는 기본값이다.
+  const rawHero = (input.hero ?? {}) as Partial<Record<keyof HeroDesign, unknown>>;
+  const hero: HeroDesign = {
+    withPrice: rawHero.withPrice !== false,
+    height: heroHeight(rawHero.height, HERO_LIMITS.height),
+    mobileHeight: heroHeight(rawHero.mobileHeight, HERO_LIMITS.mobileHeight),
+  };
+  return { sections, colors, hero };
 }
 
 /**

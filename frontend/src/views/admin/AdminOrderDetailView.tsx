@@ -81,6 +81,7 @@ export function AdminOrderDetailView({ orderId }: { orderId: number }) {
           <h1 className={`${styles.title} ${styles.num}`}>{order.orderNo}</h1>
           <p className={styles.subtitle}>
             {formatDateTime(order.orderedAt)} 주문 · {order.receiverName}
+            {order.guest && ' · 비회원 주문'}
           </p>
         </div>
         <div className={styles.headActions}>
@@ -238,6 +239,28 @@ export function AdminOrderDetailView({ orderId }: { orderId: number }) {
           </div>
         </dl>
       </Panel>
+
+      {/* 비회원 주문은 가입 정보가 없다. 연락할 곳은 주문할 때 인증한 이 번호뿐이다. */}
+      {order.guest && (
+        <Panel title="주문하신 분 (비회원)">
+          <dl className={styles.detailList}>
+            <div>
+              <dt>이름</dt>
+              <dd>{order.ordererName}</dd>
+            </div>
+            <div>
+              <dt>휴대폰 (문자 인증)</dt>
+              <dd className={styles.num}>{order.ordererPhone}</dd>
+            </div>
+            {order.ordererEmail && (
+              <div>
+                <dt>이메일</dt>
+                <dd>{order.ordererEmail}</dd>
+              </div>
+            )}
+          </dl>
+        </Panel>
+      )}
 
       <Panel title="받는 분">
         <dl className={styles.detailList}>

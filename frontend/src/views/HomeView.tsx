@@ -8,6 +8,7 @@ import { ProductTabs, type CategoryProducts } from '@/components/home/ProductTab
 import { StoreLocator } from '@/components/home/StoreLocator';
 import { MarketPriceBoard } from '@/components/price/MarketPriceBoard';
 import { toMetalRows } from '@/components/price/metalRows';
+import { QuickPricePanel } from '@/components/price/QuickPricePanel';
 import { Reveal } from '@/components/ui/Reveal';
 import { SectionHead } from '@/components/ui/SectionHead';
 import { REGIONS } from '@/data/branches';
@@ -33,7 +34,7 @@ interface Props {
  * 메인 화면.
  *
  * <pre>
- * 히어로 배너
+ * 히어로 배너 │ 작은 시세판  (한 화면에 같이 — 휴대폰은 위아래)
  * 오늘의 고시 시세  ★ 이 화면의 주인공
  * 신뢰 스트립
  * 시세 연동 상품
@@ -58,23 +59,51 @@ export function HomeView({ prices, histories, groups, notices, banners, design }
   const rows = toMetalRows(prices.data ?? [], histories);
   const quotedAt = latestQuotedAt(prices.data);
 
+  const hero = (design ?? DEFAULT_DESIGN).hero;
+
+  /* 관리자가 올린 배너가 있으면 그것만 나간다. 없을 때만 기본 배너로 돌아간다 —
+     비워 두면 메인 맨 위가 통째로 사라진다. */
+  const slider = (
+    <HeroSlider
+      slides={HERO_SLIDES}
+      size={{ height: hero.height, mobileHeight: hero.mobileHeight, beside: hero.withPrice }}
+      banners={banners.map((b) => ({
+        id: b.id,
+        // 꾸민 배너는 내용을 그대로 넘긴다. 사진 자리를 비워 두면 슬라이더가
+        // 배경을 그리지 않고 BannerDesign 이 그 자리를 맡는다.
+        design: b.kind === 'DESIGN' ? b.content : null,
+        image: mediaUrl(b.imageKey),
+        mobileImage: mediaUrl(b.mobileImageKey),
+        href: b.linkHref,
+        alt: b.altText,
+      }))}
+    />
+  );
+
   return (
     <>
-      {/* 관리자가 올린 배너가 있으면 그것만 나간다. 없을 때만 기본 배너로 돌아간다 —
-          비워 두면 메인 맨 위가 통째로 사라진다. */}
-      <HeroSlider
-        slides={HERO_SLIDES}
-        banners={banners.map((b) => ({
-          id: b.id,
-          // 꾸민 배너는 내용을 그대로 넘긴다. 사진 자리를 비워 두면 슬라이더가
-          // 배경을 그리지 않고 BannerDesign 이 그 자리를 맡는다.
-          design: b.kind === 'DESIGN' ? b.content : null,
-          image: mediaUrl(b.imageKey),
-          mobileImage: mediaUrl(b.mobileImageKey),
-          href: b.linkHref,
-          alt: b.altText,
-        }))}
-      />
+      {/*
+        배너와 시세를 한 화면에 (화면 꾸미기 › 구성 › 배너 자리).
+
+        PC 는 왼쪽에 작은 시세판, 오른쪽에 배너가 같은 키로 선다. 휴대폰은 낮춘 배너
+        바로 아래에 시세판이 붙는다. DOM 차례는 배너 → 시세판이다 — 휴대폰의 차례가
+        그대로이고, PC 의 좌우는 CSS 가 자리를 바꾼다.
+
+        끄면 배너 혼자 화면 폭을 다 쓴다. 아래의 큰 시세판은 어느 쪽이든 그대로다.
+      */}
+      {hero.withPrice ? (
+        <div
+          className={styles.heroRow}
+          style={{ '--hero-h': `${hero.height}px` } as React.CSSProperties}
+        >
+          <div className={styles.heroBanner}>{slider}</div>
+          <div className={styles.heroPrice}>
+            <QuickPricePanel rows={prices.data ? rows : null} quotedAt={quotedAt} />
+          </div>
+        </div>
+      ) : (
+        slider
+      )}
 
       {/* 구역은 관리자가 정한 차례로 쌓인다 (화면 꾸미기 › 구성). 끈 구역은 그리지 않는다. */}
       {(design ?? DEFAULT_DESIGN).sections

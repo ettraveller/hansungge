@@ -9,6 +9,13 @@ export interface NavItem {
   href: string;
   label: string;
   children: NavChild[];
+  /**
+   * 펼친 메뉴 맨 위에 놓을 「전체」 링크의 이름. 상품 분류에만 있다 —
+   * 「골드바」에 손을 올리면 「전체」와 하위 분류가 세로로 선다.
+   */
+  allLabel?: string;
+  /** 펼친 메뉴 오른쪽에 놓을 사진의 미디어 키 (분류의 배너). 없으면 글자만 */
+  imageKey?: string | null;
 }
 
 /**
@@ -65,6 +72,8 @@ export function buildNav(categories: Category[] | null): NavItem[] {
   const categoryItems: NavItem[] = roots.map((root) => ({
     href: `/shop?categoryId=${root.id}`,
     label: root.name,
+    allLabel: '전체',
+    imageKey: root.bannerMobileKey || root.bannerKey || null,
     children: sorted
       .filter((c) => c.parentId === root.id)
       .map((child) => ({

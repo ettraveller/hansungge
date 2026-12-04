@@ -33,6 +33,8 @@ export interface AdminOrderSummary {
    * 상세를 열면 true 가 되고, 카드 결제 도착·고객 취소가 생기면 다시 false 로 돌아온다.
    */
   checked: boolean;
+  /** 비회원 주문인가 */
+  guest?: boolean;
 }
 
 /**

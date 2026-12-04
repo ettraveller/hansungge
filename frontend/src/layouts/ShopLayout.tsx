@@ -13,6 +13,7 @@ import { SiteFooter } from '@/layouts/SiteFooter';
 import { TopBar } from '@/layouts/TopBar';
 import { SiteHeader } from '@/layouts/SiteHeader';
 import { buildNav } from '@/layouts/navigation';
+import { CookieConsent } from '@/components/consent/CookieConsent';
 import { PriceChangeWatcher } from '@/components/price/PriceChangeWatcher';
 import { FOOTER_DEFAULTS } from '@/data/company';
 import styles from './ShopLayout.module.css';
@@ -93,6 +94,9 @@ export async function ShopLayout({ children }: { children: React.ReactNode }) {
       <PriceChangeWatcher initialVersion={priceVersion.data?.version ?? null} />
 
       <MobileTabBar />
+
+      {/* 쿠키 동의 띠. 비회원 장바구니 쿠키를 읽고, 로그인하면 회원 장바구니로 옮기는 일도 한다 */}
+      <CookieConsent />
 
       <SiteFooter info={footer.data ?? FOOTER_DEFAULTS} />
     </>

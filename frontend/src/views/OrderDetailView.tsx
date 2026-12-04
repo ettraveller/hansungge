@@ -8,6 +8,7 @@ import { Notice } from '@/components/auth/Notice';
 import { DepositGuide } from '@/components/order/DepositGuide';
 import { ShipmentInfo } from '@/components/order/ShipmentInfo';
 import { useCancelOrder, useOrder } from '@/hooks/useOrder';
+import { useOrderPaths } from '@/hooks/useOrderPaths';
 import { ApiError } from '@/types/api';
 import { PAYMENT_METHOD_LABEL, type OrderStatus } from '@/types/order';
 import { formatDateTime, formatKrw, formatPhone } from '@/utils/format';
@@ -35,6 +36,7 @@ function badgeClass(status: OrderStatus): string {
 export function OrderDetailView({ orderNo }: { orderNo: string }) {
   const { data: order, isLoading, error } = useOrder(orderNo);
   const cancel = useCancelOrder();
+  const paths = useOrderPaths();
   const [confirming, setConfirming] = useState(false);
   // 주문서에서 막 넘어왔는가 (무통장). 제목을 「주문이 접수되었습니다」로 바꾼다 —
   // 결제창을 거치지 않아 완료됐다는 느낌이 없으면 다시 주문하려 든다.
@@ -48,7 +50,7 @@ export function OrderDetailView({ orderNo }: { orderNo: string }) {
     return (
       <div className={styles.empty}>
         <p>{error instanceof ApiError ? error.message : '주문을 찾을 수 없습니다.'}</p>
-        <Link className={styles.emptyLink} href="/mypage/orders">
+        <Link className={styles.emptyLink} href={paths.list}>
           주문 내역으로
         </Link>
       </div>
@@ -156,6 +158,14 @@ export function OrderDetailView({ orderNo }: { orderNo: string }) {
               ? ` · 입금자명 ${order.depositorName}`
               : ''}
           </dd>
+          {order.guest && order.ordererName && (
+            <>
+              <dt>주문하신 분</dt>
+              <dd>
+                {order.ordererName} · {formatPhone(order.ordererPhone)}
+              </dd>
+            </>
+          )}
           <dt>받는 분</dt>
           <dd>
             {order.receiverName} · {formatPhone(order.receiverPhone)}

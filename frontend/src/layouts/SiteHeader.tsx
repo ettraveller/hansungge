@@ -10,6 +10,7 @@ import { MobileDrawer } from '@/layouts/MobileDrawer';
 import { MobileSearch } from '@/layouts/MobileSearch';
 import { StickyHeader } from '@/layouts/StickyHeader';
 import type { NavItem } from '@/layouts/navigation';
+import { mediaUrl } from '@/utils/media';
 import styles from './ShopLayout.module.css';
 
 /**
@@ -78,12 +79,31 @@ export function SiteHeader({ nav }: { nav: NavItem[] }) {
             {item.children.length > 0 && (
               <div className={styles.dropdown}>
                 <ul>
+                  {/* 「전체」가 맨 위다. 큰 분류 글자도 같은 곳으로 가지만, 펼쳐진
+                      목록 안에서 찾는 사람에게는 목록 안에 있어야 보인다. */}
+                  {item.allLabel && (
+                    <li>
+                      <Link href={item.href} className={styles.dropdownAll}>
+                        {item.allLabel}
+                      </Link>
+                    </li>
+                  )}
                   {item.children.map((child) => (
                     <li key={child.href}>
                       <Link href={child.href}>{child.label}</Link>
                     </li>
                   ))}
                 </ul>
+                {mediaUrl(item.imageKey) && (
+                  // 꾸밈이다 — 같은 곳으로 가는 글자 링크가 바로 옆에 있어 이름을 주지 않는다.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    className={styles.dropdownImage}
+                    src={mediaUrl(item.imageKey) ?? undefined}
+                    alt=""
+                    loading="lazy"
+                  />
+                )}
               </div>
             )}
           </li>

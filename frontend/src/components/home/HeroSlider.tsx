@@ -44,6 +44,28 @@ export interface BannerSlide {
   alt?: string | null;
 }
 
+/** 배너 자리의 크기. 숫자는 이미 범위 안으로 다듬어진 값이다 ({@code normalizeDesign}). */
+export interface HeroSize {
+  /** PC 높이(px) */
+  height: number;
+  /** 휴대폰 높이(px) */
+  mobileHeight: number;
+  /**
+   * 옆에 시세판이 서 있는가. 그러면 높이를 <b>정확히</b> 지킨다 — 옆 칸과 키가 같아야
+   * 한다. 혼자 화면 폭을 다 쓸 때는 사진 배너에 한해 높이가 상한이 된다 (아래 참고).
+   */
+  beside: boolean;
+}
+
+/**
+ * 휴대폰 높이가 이보다 낮으면 휴대폰용(세로 1080×1280) 사진 대신 가로용을 쓴다.
+ *
+ * <p>390px 폭에서 높이 280px 아래의 자리는 가로로 긴 상자다. 거기에 세로 사진을
+ * 깔면 위아래가 3분의 2 넘게 잘려서, 사진 안에 넣은 문구가 사라진다. 가로용
+ * (2560×1120)은 같은 자리에서 양옆만 조금 잘린다.
+ */
+const NARROW_PHOTO_MIN_HEIGHT = 280;
+
 const AUTOPLAY_MS = 6000;
 
 /**
@@ -70,9 +92,15 @@ export function HeroSlider({
   slides,
   banners,
   renderText,
+  size,
 }: {
   slides: Slide[];
   banners?: BannerSlide[];
+  /**
+   * 관리자가 정한 배너 자리의 크기 (화면 꾸미기 › 구성). 없으면 예전 그대로다 —
+   * 편집기처럼 크기를 받지 않는 자리가 있다.
+   */
+  size?: HeroSize;
   /**
    * 꾸민 배너의 글자 자리를 대신 그린다.
    *
@@ -99,6 +127,24 @@ export function HeroSlider({
    */
   const photoOnly =
     useUploaded && uploaded.every((b) => !b.design && (b.image || b.mobileImage));
+
+  /**
+   * 크기를 받았을 때의 모양.
+   *
+   * <p>사진 배너가 화면 폭을 혼자 다 쓸 때는 지금까지처럼 <b>사진 비율을 따르되</b>
+   * 받은 높이에서 멈춘다 — 넓은 모니터에서 높이만 고정하면 사진이 위아래로 크게
+   * 잘린다 (위 photoOnly 설명). 옆에 시세판이 있으면 폭이 좁아 그 걱정이 없고,
+   * 옆 칸과 키를 맞추는 것이 먼저다.
+   */
+  const sizeClass = !size
+    ? ''
+    : photoOnly && !size.beside
+      ? `${styles.heroSized} ${styles.heroSizedPhoto}`
+      : styles.heroSized;
+  const useNarrowPhoto = !size || size.mobileHeight >= NARROW_PHOTO_MIN_HEIGHT;
+  const heroClass = [styles.hero, photoOnly ? styles.heroPhoto : '', sizeClass]
+    .filter(Boolean)
+    .join(' ');
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -156,7 +202,15 @@ export function HeroSlider({
 
   return (
     <section
-      className={photoOnly ? `${styles.hero} ${styles.heroPhoto}` : styles.hero}
+      className={heroClass}
+      style={
+        size
+          ? ({
+              '--hero-h': `${size.height}px`,
+              '--hero-h-m': `${size.mobileHeight}px`,
+            } as React.CSSProperties)
+          : undefined
+      }
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -199,17 +253,21 @@ export function HeroSlider({
                 휴대폰용이 따로 올라온 배너는 폭에 따라 한쪽만 보인다 (.bgWide/.bgNarrow).
                 안 쓰는 쪽은 display:none 이라 브라우저가 내려받지도 않는다. 휴대폰용이
                 없으면 가로용 한 장이 두 폭을 다 맡는다. */}
+            {/* 휴대폰 높이를 낮게 잡았으면 휴대폰용(세로) 사진을 쓰지 않는다 —
+                useNarrowPhoto 설명 참고. 그때는 가로용 한 장이 두 폭을 다 맡는다. */}
             {banner.image && (
               <div
                 className={
-                  banner.mobileImage ? `${styles.bgFull} ${styles.bgWide}` : styles.bgFull
+                  banner.mobileImage && useNarrowPhoto
+                    ? `${styles.bgFull} ${styles.bgWide}`
+                    : styles.bgFull
                 }
                 style={{ backgroundImage: `url(${banner.image})` }}
                 role="img"
                 aria-label={banner.alt || `메인 배너 ${i + 1}`}
               />
             )}
-            {banner.mobileImage && (
+            {banner.mobileImage && (useNarrowPhoto || !banner.image) && (
               <div
                 className={`${styles.bgFull} ${styles.bgNarrow}`}
                 style={{ backgroundImage: `url(${banner.mobileImage})` }}

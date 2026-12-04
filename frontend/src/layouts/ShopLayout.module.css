@@ -434,6 +434,9 @@ a.topbarLink:hover {
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
   padding: 6px 0;
   z-index: 120;
+  /* 왼쪽에 하위 분류가 세로로, 오른쪽에 분류 사진이 선다 (사진이 있을 때만). */
+  display: flex;
+  align-items: stretch;
 
   /* display:none 대신 투명도로 감춘다 — 열릴 때 전환이 붙고,
      무엇보다 링크가 접근성 트리에서 사라지지 않는다 */
@@ -468,6 +471,28 @@ a.topbarLink:hover {
   background: var(--gold-light);
   color: var(--gold-deep);
   font-weight: 600;
+}
+
+/* 「전체」 — 하위 분류와 같은 줄이지만 묶음의 머리라 한 단계 진하다. */
+.dropdown a.dropdownAll {
+  color: var(--dark);
+  font-weight: 700;
+}
+
+.dropdown ul {
+  flex: 1 0 auto;
+  min-width: 168px;
+}
+
+/* 분류 사진. 배너로 올린 가로로 긴 사진을 가운데만 잘라 쓴다. */
+.dropdownImage {
+  flex: none;
+  width: 190px;
+  min-height: 130px;
+  margin: 4px 10px 4px 4px;
+  border-radius: var(--radius);
+  object-fit: cover;
+  background: var(--light-gray);
 }
 
 /* ---------- 푸터 ---------- */

@@ -63,7 +63,12 @@ public record OrderResponse(
         @Schema(description = "EASY_PAY(카드·간편결제) / BANK_TRANSFER(무통장입금)")
         PaymentMethod paymentMethod,
         @Schema(description = "입금자명. 무통장입금 주문에만 있다") String depositorName,
-        @Schema(description = "입금 안내 기한. 지나도 자동취소하지 않는다") OffsetDateTime depositDueAt
+        @Schema(description = "입금 안내 기한. 지나도 자동취소하지 않는다") OffsetDateTime depositDueAt,
+
+        @Schema(description = "비회원 주문인가") boolean guest,
+        @Schema(description = "주문자 이름. 비회원 주문에만 있다") String ordererName,
+        @Schema(description = "주문자 휴대폰 (숫자만). 비회원 주문에만 있다") String ordererPhone,
+        @Schema(description = "주문자 이메일. 비회원 주문에서 적었을 때만 있다") String ordererEmail
 ) {
 
     @Schema(name = "OrderItemResponse", description = "주문 항목 (주문 시점 스냅샷)")
@@ -147,7 +152,11 @@ public record OrderResponse(
                 order.getStatus().isCancellableByCustomer(),
                 order.getPaymentMethod(),
                 order.getDepositorName(),
-                order.getDepositDueAt());
+                order.getDepositDueAt(),
+                order.isGuest(),
+                order.getOrdererName(),
+                order.getOrdererPhone(),
+                order.getOrdererEmail());
     }
 
     /**

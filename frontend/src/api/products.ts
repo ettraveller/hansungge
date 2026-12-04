@@ -7,6 +7,26 @@ export interface ProductListQuery {
   keyword?: string;
   page?: number;
   size?: number;
+  order?: ProductOrder;
+}
+
+/**
+ * 상품 목록의 순서. 줄은 <b>서버가 세운다</b> — 가격은 서버가 계산한 값이고,
+ * 화면이 받은 한 쪽만 다시 줄 세우면 다음 쪽과 순서가 어긋난다.
+ */
+export type ProductOrder = 'recommended' | 'latest' | 'popular' | 'price_low' | 'price_high';
+
+export const PRODUCT_ORDERS: { value: ProductOrder; label: string }[] = [
+  { value: 'recommended', label: '추천순' },
+  { value: 'latest', label: '최신순' },
+  { value: 'popular', label: '인기순' },
+  { value: 'price_low', label: '낮은 가격순' },
+  { value: 'price_high', label: '높은 가격순' },
+];
+
+/** 주소에서 온 값을 순서로 읽는다. 모르는 값은 추천순. */
+export function toProductOrder(raw: string | undefined): ProductOrder {
+  return PRODUCT_ORDERS.find((o) => o.value === raw)?.value ?? 'recommended';
 }
 
 /**
@@ -27,6 +47,8 @@ export const productApi = {
         keyword: query.keyword,
         page: query.page,
         size: query.size,
+        // 추천순은 보내지 않는다 — 서버의 기본이다.
+        order: query.order && query.order !== 'recommended' ? query.order : undefined,
       },
       cache: 'no-store',
     }),

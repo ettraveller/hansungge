@@ -173,6 +173,8 @@ public class VerificationCodeService {
             case PASSWORD_RESET -> "비밀번호 찾기 인증번호 안내";
             case EMAIL_VERIFY -> "이메일 인증번호 안내";
             case EMAIL_CHANGE -> "이메일 등록 인증번호 안내";
+            // 비회원 주문 인증은 문자로만 보낸다. 이 줄은 switch 를 빠짐없이 채우려고 있다.
+            case GUEST_ORDER -> "주문 인증번호 안내";
         };
         // 주소를 처음 확인하는 두 경우(가입 중·마이페이지 등록)는 안내 문구가 가볍다.
         // 이 메일은 그 주소를 입력한 사람에게만 가고, 받는 쪽 계정이 걸려 있지 않다.

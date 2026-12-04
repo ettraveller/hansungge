@@ -14,20 +14,30 @@ import {
 } from '@/components/checkout/DeliveryAddressSection';
 import { DeliveryMemoSelect } from '@/components/checkout/DeliveryMemoSelect';
 import { RefundPolicyConsent } from '@/components/checkout/RefundPolicyConsent';
-import { useCart } from '@/hooks/useCart';
+import { useCart, useGuestCart } from '@/hooks/useCart';
 import { policyKeys, useRefundPolicy } from '@/hooks/usePolicy';
 import { useAddresses, useCreateAddress } from '@/hooks/useAddresses';
-import { useCreateOrder, useDirectPreview, usePaymentConfig } from '@/hooks/useOrder';
+import {
+  useCreateGuestOrder,
+  useCreateOrder,
+  useDirectPreview,
+  usePaymentConfig,
+} from '@/hooks/useOrder';
 import { useUserSession } from '@/hooks/useUserSession';
+import { useGuestSession } from '@/stores/guestSession';
+import { useGuestCartStore } from '@/stores/useGuestCartStore';
 import { clearDirectDraft, readDirectDraft, type DirectOrderDraft } from '@/api/order';
 import { ApiError } from '@/types/api';
 import type { PaymentMethod } from '@/types/order';
 import { Reveal } from '@/components/ui/Reveal';
-import { formatKrw, formatPhoneInput } from '@/utils/format';
+import { formatKrw, formatPhone, formatPhoneInput } from '@/utils/format';
 import styles from '@/views/CheckoutView.module.css';
 
 /** 등장 지연을 쌓는 줄 수. 이 뒤로는 같은 지연을 쓴다 (CartView 와 같은 이유). */
 const STAGGER_MAX = 5;
+
+/** 비회원 동의 줄 — 체크박스와 글자를 한 줄에 세운다. */
+const CONSENT_ROW = { display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 8 } as const;
 
 
 /**
@@ -44,7 +54,17 @@ const STAGGER_MAX = 5;
  */
 export function CheckoutView() {
   const router = useRouter();
-  const { user } = useUserSession();
+  const { user, isAuthenticated } = useUserSession();
+  /**
+   * 비회원 주문인가 — 로그인하지 않았고 휴대폰 인증을 마쳤다 ({@code OrdererGate} 가
+   * 둘 중 하나가 아니면 이 화면을 그리지 않는다).
+   *
+   * <p>비회원은 세 가지가 다르다. 품목이 브라우저의 장바구니(쿠키)에서 오고, 주문자
+   * 이름을 직접 적고, 약관·개인정보 동의를 이 자리에서 받는다. 나머지 — 배송지·결제수단·
+   * 환불규정 동의·금액 — 는 회원과 같은 것을 쓴다.
+   */
+  const guest = useGuestSession();
+  const isGuest = !isAuthenticated && guest != null;
 
   /**
    * 바로 구매 모드 — 상세의 「바로 구매」가 sessionStorage 에 남긴 품목.
@@ -60,17 +80,42 @@ export function CheckoutView() {
   }, []);
 
   const cartQuery = useCart();
+  const guestCartQuery = useGuestCart();
+  const guestCartReady = useGuestCartStore((s) => s.ready);
+  const guestLines = useGuestCartStore((s) => s.lines);
+  const removeOrderedFromGuestCart = useGuestCartStore((s) => s.removeOrdered);
   const preview = useDirectPreview(direct ?? null);
-  // 두 흐름이 같은 모양(CartResponse)이라 이 아래 코드는 어느 쪽인지 모른 채 그린다.
-  const cart = direct ? preview.data : cartQuery.data;
+  // 세 흐름(회원 장바구니·비회원 장바구니·바로 구매)이 같은 모양(CartResponse)이라
+  // 이 아래 코드는 어느 쪽인지 모른 채 그린다.
+  //
+  // 비회원 장바구니는 줄이 있을 때만 읽는다 — 그 조회는 앞의 응답을 붙들고 있어서
+  // (keepPreviousData) 줄을 다 지운 뒤에도 옛 목록이 남는다.
+  const guestCart = guestLines.length > 0 ? guestCartQuery.data : undefined;
+  const cart = direct ? preview.data : isGuest ? guestCart : cartQuery.data;
   const isLoading =
-    direct === undefined || (direct ? preview.isLoading : cartQuery.isLoading);
+    direct === undefined ||
+    (direct
+      ? preview.isLoading
+      : isGuest
+        ? !guestCartReady || (guestLines.length > 0 && guestCartQuery.isLoading)
+        : cartQuery.isLoading);
 
   const createOrder = useCreateOrder();
+  const createGuestOrder = useCreateGuestOrder();
+  const placing = createOrder.isPending || createGuestOrder.isPending;
+  const placeError = createOrder.error ?? createGuestOrder.error;
   const createAddress = useCreateAddress();
   const queryClient = useQueryClient();
   const refundPolicy = useRefundPolicy();
-  const { data: addresses, isLoading: addressesLoading } = useAddresses();
+  // 비회원에게는 주소록이 없다. 부르면 401 이 오고, 그 401 이 로그인 갱신을 깨운다.
+  const { data: addresses, isLoading: addressesLoading } = useAddresses(!isGuest);
+
+  // 비회원 주문자. 휴대폰은 인증한 번호라 고칠 수 없다 — 서버도 토큰의 번호를 쓴다.
+  const [ordererName, setOrdererName] = useState('');
+  const [ordererEmail, setOrdererEmail] = useState('');
+  const [termsConsent, setTermsConsent] = useState(false);
+  const [privacyConsent, setPrivacyConsent] = useState(false);
+  const emailOk = ordererEmail.trim() === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ordererEmail.trim());
   const paymentConfig = usePaymentConfig();
 
   // 직접 입력 중일 때의 값. 저장해 둔 것을 고른 동안에는 쓰이지 않는다.
@@ -160,7 +205,8 @@ export function CheckoutView() {
     address.address1.trim() !== '' &&
     withdrawalConsent &&
     (!isBankTransfer || (bankAccount != null && depositorName.trim() !== '')) &&
-    !createOrder.isPending;
+    (!isGuest || (ordererName.trim() !== '' && emailOk && termsConsent && privacyConsent)) &&
+    !placing;
 
   if (isLoading) {
     return <p className={styles.loading}>불러오는 중…</p>;
@@ -191,6 +237,61 @@ export function CheckoutView() {
 
   const submit = () => {
     if (!canSubmit || !refundPolicy.data) return;
+
+    /** 규정이 읽는 사이 개정됐으면 새 판을 받아온다 — 동의 구역이 스스로 되돌린다. */
+    const onPolicyChanged = (error: unknown) => {
+      if (error instanceof ApiError && error.code === 'REFUND_POLICY_CHANGED') {
+        void queryClient.invalidateQueries({ queryKey: policyKeys.refund() });
+      }
+    };
+
+    if (isGuest) {
+      createGuestOrder.mutate(
+        {
+          ordererName: ordererName.trim(),
+          ordererEmail: ordererEmail.trim() || undefined,
+          // 무엇을 사는지만 보낸다. 금액은 서버가 그 시점 시세로 매긴다 (원칙 P1).
+          items: orderableItems.map((item) => ({
+            productId: item.productId,
+            optionId: item.optionId ?? null,
+            quantity: item.quantity,
+          })),
+          termsConsent,
+          privacyConsent,
+          order: {
+            refundPolicyId: refundPolicy.data.id,
+            receiverName: address.receiverName.trim(),
+            receiverPhone: address.receiverPhone.trim(),
+            zipcode: address.zipcode.trim(),
+            address1: address.address1.trim(),
+            address2: address.address2.trim() || undefined,
+            orderMemo: orderMemo.trim() || undefined,
+            withdrawalConsent,
+            paymentMethod,
+            depositorName: isBankTransfer ? depositorName.trim() : undefined,
+          },
+        },
+        {
+          onSuccess: (order) => {
+            clearDirectDraft();
+            if (isBankTransfer) {
+              // 무통장은 주문이 곧 끝이다 (입금만 남았다). 주문한 줄을 장바구니에서 뺀다.
+              // 카드는 결제가 끝난 뒤에 뺀다 — 결제창에서 그만두고 돌아왔을 때 담아 둔
+              // 것이 그대로 있어야 한다 (PaymentSuccessView).
+              removeOrderedFromGuestCart(order.items);
+            }
+            router.push(
+              isBankTransfer
+                ? `/guest/orders/${order.orderNo}?placed=1`
+                : `/checkout/${order.orderNo}`,
+            );
+          },
+          onError: onPolicyChanged,
+        },
+      );
+      return;
+    }
+
     createOrder.mutate(
       {
         directItem: direct ?? undefined,
@@ -210,6 +311,7 @@ export function CheckoutView() {
           // 주소 저장은 주문이 된 뒤에 곁들인다. 기다리지 않는다 —
           // 주소록에 못 넣었다고 주문을 막으면 본말이 뒤집힌다.
           if (saveForNext && !chosen) {
+            // (비회원은 이 길로 오지 않는다 — 위에서 따로 주문한다.)
             createAddress.mutate({
               receiverName: address.receiverName.trim(),
               receiverPhone: address.receiverPhone.trim(),
@@ -231,13 +333,9 @@ export function CheckoutView() {
               : `/checkout/${order.orderNo}`,
           );
         },
-        onError: (error) => {
-          // 읽는 사이 규정이 개정됐다. 새 판을 받아오면 동의 구역이 스스로
-          // 읽음·체크를 되돌린다 — 옛 판을 읽고 새 판에 동의할 수는 없다.
-          if (error instanceof ApiError && error.code === 'REFUND_POLICY_CHANGED') {
-            void queryClient.invalidateQueries({ queryKey: policyKeys.refund() });
-          }
-        },
+        // 읽는 사이 규정이 개정됐다. 새 판을 받아오면 동의 구역이 스스로
+        // 읽음·체크를 되돌린다 — 옛 판을 읽고 새 판에 동의할 수는 없다.
+        onError: onPolicyChanged,
       },
     );
   };
@@ -266,14 +364,64 @@ export function CheckoutView() {
 
       <div className={styles.layout}>
         <div className={styles.main}>
-          {createOrder.error && (
+          {placeError && (
             <div className={styles.noticeWrap}>
               <Notice tone="error" title="주문서를 만들지 못했습니다">
-                {createOrder.error instanceof ApiError
-                  ? createOrder.error.message
+                {placeError instanceof ApiError
+                  ? placeError.message
                   : '잠시 후 다시 시도해 주세요.'}
               </Notice>
             </div>
+          )}
+
+          {isGuest && (
+            <section className={styles.card}>
+              <h2 className={styles.cardTitle}>주문하시는 분</h2>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="orderer-name">
+                  이름
+                </label>
+                <input
+                  id="orderer-name"
+                  className={styles.input}
+                  value={ordererName}
+                  onChange={(e) => setOrdererName(e.target.value)}
+                  maxLength={100}
+                  autoComplete="name"
+                />
+              </div>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="orderer-phone">
+                  휴대폰번호
+                </label>
+                <input
+                  id="orderer-phone"
+                  className={styles.input}
+                  value={formatPhone(guest?.phone)}
+                  readOnly
+                  aria-describedby="orderer-phone-hint"
+                />
+                <span id="orderer-phone-hint" className={styles.hint}>
+                  인증하신 번호입니다. 주문을 조회할 때 이 번호로 다시 인증합니다.
+                </span>
+              </div>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="orderer-email">
+                  이메일 (선택)
+                </label>
+                <input
+                  id="orderer-email"
+                  className={styles.input}
+                  type="email"
+                  value={ordererEmail}
+                  onChange={(e) => setOrdererEmail(e.target.value)}
+                  maxLength={255}
+                  autoComplete="email"
+                  aria-invalid={!emailOk}
+                />
+                {!emailOk && <span className={styles.hint}>이메일 주소를 확인해 주세요.</span>}
+              </div>
+            </section>
           )}
 
           <section className={styles.card}>
@@ -292,6 +440,7 @@ export function CheckoutView() {
               }}
               saveForNext={saveForNext}
               onSaveForNextChange={setSaveForNext}
+              canSave={!isGuest}
             />
 
             <div className={styles.memo}>
@@ -309,7 +458,8 @@ export function CheckoutView() {
               {orderableItems.map((item, index) => (
                 <Reveal
                   as="li"
-                  key={item.id}
+                  // 비회원 장바구니의 줄은 저장된 줄이 아니라 id 가 없다.
+                  key={item.id ?? `${item.productId}-${item.optionId}`}
                   className={styles.item}
                   rise="sm"
                   delay={Math.min(index, STAGGER_MAX) * 60}
@@ -369,7 +519,7 @@ export function CheckoutView() {
                   onChange={() => {
                     setMethodChoice('BANK_TRANSFER');
                     // 대부분 자기 이름으로 부친다. 틀리면 고치면 된다.
-                    if (depositorName === '') setDepositorName(user?.name ?? '');
+                    if (depositorName === '') setDepositorName(user?.name ?? ordererName.trim());
                   }}
                 />
                 <span className={styles.methodName}>무통장입금</span>
@@ -449,6 +599,54 @@ export function CheckoutView() {
               }
             />
           </section>
+
+          {/* 회원은 가입할 때 동의했다. 비회원은 이 주문에서 처음 정보를 주므로
+              여기서 받는다. 동의한 시각이 주문에 남는다. */}
+          {isGuest && (
+            <section className={styles.card}>
+              <h2 className={styles.cardTitle}>비회원 주문 동의</h2>
+              <label className={styles.saveRow} style={CONSENT_ROW}>
+                <input
+                  type="checkbox"
+                  checked={termsConsent}
+                  onChange={(e) => setTermsConsent(e.target.checked)}
+                />
+                <span>
+                  <Link href="/terms" target="_blank" rel="noopener">
+                    이용약관
+                  </Link>
+                  에 동의합니다. (필수)
+                </span>
+              </label>
+              <label className={styles.saveRow} style={CONSENT_ROW}>
+                <input
+                  type="checkbox"
+                  checked={privacyConsent}
+                  onChange={(e) => setPrivacyConsent(e.target.checked)}
+                />
+                <span>비회원 주문을 위한 개인정보 수집·이용에 동의합니다. (필수)</span>
+              </label>
+              <dl className={styles.addressBox} style={{ marginTop: 10 }}>
+                <dt>수집 항목</dt>
+                <dd>주문자 이름·휴대폰번호·이메일(선택), 받는 분 이름·연락처·주소</dd>
+                <dt>이용 목적</dt>
+                <dd>주문 접수와 결제, 배송, 주문 조회와 고객 상담</dd>
+                <dt>보관 기간</dt>
+                <dd>
+                  전자상거래법에 따라 계약·청약철회와 대금 결제·재화 공급에 관한 기록은 5년간
+                  보관한 뒤 파기합니다.
+                </dd>
+              </dl>
+              <p className={styles.hint}>
+                동의하지 않으실 수 있으며, 그 경우 비회원 주문을 이용하실 수 없습니다. 자세한
+                내용은{' '}
+                <Link href="/privacy" target="_blank" rel="noopener">
+                  개인정보처리방침
+                </Link>
+                을 확인해 주세요.
+              </p>
+            </section>
+          )}
         </div>
 
         <aside className={styles.summary} aria-label="결제 금액">
@@ -512,10 +710,10 @@ export function CheckoutView() {
                   무통장은 「결제하기」가 아니다 — 눌러도 돈이 나가지 않고 결제창도 뜨지
                   않는다. 「결제하기」라고 적으면 누르고 나서 낸 줄 알고 기다린다. */}
               {isBankTransfer
-                ? createOrder.isPending
+                ? placing
                   ? '주문하는 중…'
                   : '주문하기'
-                : createOrder.isPending
+                : placing
                   ? '결제 화면으로 넘어가는 중…'
                   : '결제하기'}
             </button>

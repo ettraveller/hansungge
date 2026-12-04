@@ -68,6 +68,14 @@ public interface OrderRepository extends JpaRepository<Order, Long>, OrderReposi
 
     long countByUserId(Long userId);
 
+    /** 비회원 주문조회 — 인증한 번호의 비회원 주문을 최신순으로. 회원 주문은 섞이지 않는다. */
+    Page<Order> findByUserIdIsNullAndOrdererPhoneOrderByOrderedAtDescIdDesc(String ordererPhone,
+                                                                           Pageable pageable);
+
+    /** 그 번호로 결제하지 않고 걸어 둔 비회원 주문 수. 재고를 묶어 두는 것을 막는 데 쓴다. */
+    long countByUserIdIsNullAndOrdererPhoneAndStatusIn(String ordererPhone,
+                                                       Collection<OrderStatus> statuses);
+
     long countByUserIdAndStatusIn(Long userId, Collection<OrderStatus> statuses);
 
     /**

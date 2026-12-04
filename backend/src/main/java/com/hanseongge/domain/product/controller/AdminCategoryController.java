@@ -47,7 +47,7 @@ public class AdminCategoryController {
     @PostMapping
     public ResponseEntity<CategoryResponse> create(@Valid @RequestBody CategoryRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(CategoryResponse.from(
-                categoryService.create(request.parentId(), request.name(), request.sort())));
+                categoryService.create(request.parentId(), request.name(), request.sort(), look(request))));
     }
 
     @Operation(summary = "카테고리 수정",
@@ -57,7 +57,13 @@ public class AdminCategoryController {
     public ResponseEntity<CategoryResponse> update(@PathVariable Long id,
                                                    @Valid @RequestBody CategoryRequest request) {
         return ResponseEntity.ok(CategoryResponse.from(categoryService.update(
-                id, request.parentId(), request.name(), request.sort(), request.activeOrDefault())));
+                id, request.parentId(), request.name(), request.sort(), request.activeOrDefault(),
+                look(request))));
+    }
+
+    private static CategoryService.CategoryLook look(CategoryRequest request) {
+        return new CategoryService.CategoryLook(
+                request.bannerKey(), request.bannerMobileKey(), request.icon());
     }
 
     @Operation(summary = "카테고리 삭제",

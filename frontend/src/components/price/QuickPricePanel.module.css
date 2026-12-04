@@ -1,0 +1,202 @@
+/* =====================================================================
+   배너 옆의 작은 시세판
+
+   높이는 바깥(메인의 배너 줄)이 정한다 — 이 판은 받은 높이를 다섯 줄로
+   고르게 나눠 채울 뿐이다. 배너 높이를 관리자가 바꾸면 줄 간격이 따라 변한다.
+   ===================================================================== */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 14px var(--space-4) 10px;
+  /* 제목 아래의 한 줄이 이 판의 유일한 강조다. 면을 칠하지 않는다 —
+     옆의 배너가 이미 화면에서 가장 진한 면이다. */
+  border-bottom: 2px solid var(--price-title);
+}
+
+.headText {
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: 750;
+  letter-spacing: var(--tracking-tight);
+  color: var(--price-title);
+}
+
+.meta {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-700);
+  white-space: nowrap;
+}
+
+.more:hover {
+  color: var(--gold-500);
+}
+
+/* 표가 남은 높이를 전부 쓴다. 줄 높이는 표가 알아서 고르게 나눈다. */
+.tableWrap {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 4px var(--space-4);
+  vertical-align: middle;
+}
+
+.table thead th {
+  height: 30px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--gray);
+  text-align: left;
+  background: var(--light-gray);
+}
+
+.table tbody tr + tr {
+  border-top: 1px solid var(--line);
+}
+
+.name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-900);
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* thead 의 왼쪽 정렬보다 뒤에 둔다 — 금액 열은 머리글까지 오른쪽이다 */
+.table .num {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 0;
+}
+
+.cell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.amount,
+.amountStrong {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+/* 「살 때」가 손님이 내는 돈이다. 한 단계 진하게 */
+.amountStrong {
+  font-weight: 750;
+  color: var(--ink-900);
+}
+
+.inquiry {
+  font-size: var(--text-sm);
+  color: var(--gray);
+}
+
+.arrow {
+  font-size: 0.625rem;
+  line-height: 1;
+}
+
+/* 국내 관행 — 오르면 적색, 내리면 청색 (큰 시세판과 같은 토큰) */
+.up {
+  color: var(--red);
+}
+
+.down {
+  color: var(--blue);
+}
+
+.error {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--gray);
+}
+
+/* ---------- 휴대폰 ----------
+   배너 바로 아래에 화면 폭 그대로 붙는다. 배너와 이 판이 첫 화면에 같이
+   보여야 하므로 줄을 낮게 잡는다 — 머리 한 줄, 표 머리글, 다섯 줄. */
+@media (max-width: 960px) {
+  .panel {
+    height: auto;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+
+  .head {
+    align-items: center;
+    padding: 8px var(--gutter) 7px;
+  }
+
+  /* 제목과 기준시각을 한 줄에 */
+  .headText {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .title {
+    font-size: var(--text-md);
+  }
+
+  .meta {
+    margin-top: 0;
+  }
+
+  .table {
+    height: auto;
+  }
+
+  .table th,
+  .table td {
+    padding: 0 var(--gutter);
+    height: 32px;
+  }
+
+  .table thead th {
+    height: 24px;
+  }
+
+  .table .num {
+    padding-left: 0;
+  }
+}

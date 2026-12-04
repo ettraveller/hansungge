@@ -54,6 +54,17 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
     }
 
     @Override
+    public List<Product> findAllMatching(ProductQuery query, int limit) {
+        QProduct product = QProduct.product;
+        return queryFactory
+                .selectFrom(product)
+                .where(buildWhere(query, product))
+                .orderBy(product.sort.asc(), product.id.desc())
+                .limit(limit)
+                .fetch();
+    }
+
+    @Override
     public long countByCategory(Long categoryId, List<ProductStatus> excludedStatuses) {
         QProduct product = QProduct.product;
         BooleanBuilder where = new BooleanBuilder(product.categoryId.eq(categoryId));

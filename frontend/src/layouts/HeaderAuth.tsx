@@ -27,6 +27,7 @@ export function HeaderAuth() {
       <>
         <Link href="/login">로그인</Link>
         <Link href="/signup">회원가입</Link>
+        <Link href="/guest/orders">비회원 주문조회</Link>
       </>
     );
   }

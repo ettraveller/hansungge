@@ -16,6 +16,14 @@ public interface ProductRepositoryCustom {
      */
     Page<Product> search(ProductQuery query, Pageable pageable);
 
+    /**
+     * 조건에 맞는 상품 전부를 진열 순서로. 많아도 {@code limit} 개까지.
+     *
+     * <p>가격순·인기순은 DB 가 줄을 세울 수 없다 — 가격은 시세로 계산한 값이고 표에 없다.
+     * 그래서 서비스가 전부 받아 계산한 뒤 줄을 세운다.
+     */
+    List<Product> findAllMatching(ProductQuery query, int limit);
+
     /** 카테고리에 속한 상품 수. 카테고리 삭제 가능 여부 판단에 쓴다. */
     long countByCategory(Long categoryId, List<ProductStatus> excludedStatuses);
 }

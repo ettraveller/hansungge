@@ -7,6 +7,7 @@ import com.hanseongge.domain.order.entity.Order;
 import com.hanseongge.domain.order.entity.OrderItem;
 import com.hanseongge.domain.order.entity.OrderStatus;
 import com.hanseongge.domain.order.repository.OrderRepository;
+import com.hanseongge.domain.order.service.OrderOwner;
 import com.hanseongge.domain.order.service.OrderService;
 import com.hanseongge.domain.payment.dto.PaymentConfigResponse;
 import com.hanseongge.domain.payment.entity.Payment;
@@ -79,10 +80,16 @@ public class PaymentService {
      */
     @Transactional
     public OrderResponse ready(Long userId, String orderNo) {
+        return ready(OrderOwner.member(userId), orderNo);
+    }
+
+    /** 결제창 진입 — 회원과 비회원이 함께 지난다. */
+    @Transactional
+    public OrderResponse ready(OrderOwner owner, String orderNo) {
         if (!tossClient.isConfigured()) {
             throw new BusinessException(ErrorCode.PAYMENT_UNAVAILABLE);
         }
-        Order order = orderService.requireOrderForUpdate(userId, orderNo);
+        Order order = orderService.requireOrderForUpdate(owner, orderNo);
         requireGatewayOrder(order);
         order.markPaymentPending();
 
@@ -101,12 +108,18 @@ public class PaymentService {
      */
     @Transactional
     public OrderResponse confirm(Long userId, String orderNo, String paymentKey) {
+        return confirm(OrderOwner.member(userId), orderNo, paymentKey);
+    }
+
+    /** 승인 — 회원과 비회원이 함께 지난다. */
+    @Transactional
+    public OrderResponse confirm(OrderOwner owner, String orderNo, String paymentKey) {
         if (!tossClient.isConfigured()) {
             throw new BusinessException(ErrorCode.PAYMENT_UNAVAILABLE);
         }
         // 주문을 잠그고 시작한다. 승인을 기다리는 사이 취소·방치 주문 정리가 이 주문을
         // 접고 재고를 돌려주면, 승인이 그 위에 「결제 완료」를 덮어 쓴다.
-        Order order = orderService.requireOrderForUpdate(userId, orderNo);
+        Order order = orderService.requireOrderForUpdate(owner, orderNo);
         List<OrderItem> items = orderService.itemsOf(order.getId());
 
         // 같은 승인이 두 번 도착하는 것은 PG 에서 정상이다(재시도·새로고침).
@@ -284,7 +297,13 @@ public class PaymentService {
      */
     @Transactional
     public void markFailed(Long userId, String orderNo, String reason) {
-        Order order = orderService.requireOrderForUpdate(userId, orderNo);
+        markFailed(OrderOwner.member(userId), orderNo, reason);
+    }
+
+    /** 결제 중단 — 회원과 비회원이 함께 지난다. */
+    @Transactional
+    public void markFailed(OrderOwner owner, String orderNo, String reason) {
+        Order order = orderService.requireOrderForUpdate(owner, orderNo);
         latestReady(order).ifPresent(payment -> {
             payment.fail();
             record(payment, "APPROVE", Map.of("reason", reason == null ? "" : reason),

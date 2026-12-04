@@ -1,0 +1,56 @@
+/* 배너 자리 — 높이를 고르는 두 막대. 나머지 모양은 admin.module.css 의 구성 줄을 쓴다. */
+
+.sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 24px;
+}
+
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-sm);
+}
+
+.sliderHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.sliderValue {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.slider input[type='range'] {
+  width: 100%;
+  accent-color: var(--gold-600);
+}
+
+.sliderScale {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--text-xs);
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.sliderReset {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--gold-600);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.sliderReset:disabled {
+  color: var(--gray);
+  cursor: default;
+  text-decoration: none;
+}

@@ -42,6 +42,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * 주문(STEP 13)·결제(STEP 14) — 돈이 걸린 경로.
@@ -72,6 +73,7 @@ class OrderPaymentIntegrationTest extends EmbeddedPostgresSupport {
     @Autowired StubOAuthProvider google;
     @Autowired StubIdentityVerificationProvider identityProvider;
     @Autowired StaleOrderSweeper sweeper;
+    @Autowired com.hanseongge.support.StubSmsSender sms;
 
     /** 토스는 부르지 않는다. 승인 응답만 우리가 정한다. */
     @MockitoBean TossPaymentClient toss;
@@ -1134,6 +1136,206 @@ class OrderPaymentIntegrationTest extends EmbeddedPostgresSupport {
 
     private int count(String table) {
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
+    }
+
+    // =================================================================
+    // 비회원 주문 (V50) — 문자 인증을 통과한 번호가 주문의 주인이다
+    // =================================================================
+
+    private static final String GUEST_PHONE = "01055550001";
+
+    @Test
+    @DisplayName("비회원 — 문자 인증 뒤 주문하고, 같은 인증으로 조회하고 결제한다")
+    void guestOrdersAndPays() throws Exception {
+        String token = guestToken(GUEST_PHONE);
+
+        JsonNode order = read(guestOrder(token, optionId, 2, "EASY_PAY"));
+        String orderNo = order.get("orderNo").asText();
+
+        // 금액은 서버가 매겼다. 주문자 번호는 화면이 아니라 인증에서 왔다.
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("200000");
+        assertThat(order.get("guest").asBoolean()).isTrue();
+        assertThat(order.get("ordererPhone").asText()).isEqualTo(GUEST_PHONE);
+        assertThat(stockOf(optionId)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT user_id FROM orders WHERE order_no = ?",
+                Long.class, orderNo)).isNull();
+
+        // 조회 — 목록과 상세.
+        JsonNode list = read(mockMvc.perform(get("/api/v1/guest/orders")
+                .header("X-Guest-Token", token)).andReturn());
+        assertThat(list.get("totalElements").asInt()).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/guest/orders/" + orderNo).header("X-Guest-Token", token))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/guest/orders/" + orderNo + "/shipment")
+                        .header("X-Guest-Token", token))
+                .andExpect(status().isOk());
+
+        // 결제 — 회원 결제와 같은 길을 지난다.
+        mockMvc.perform(post("/api/v1/guest/payments/" + orderNo + "/ready")
+                        .header("X-Guest-Token", token))
+                .andExpect(status().isOk());
+        givenTossApproves(orderNo, "200000");
+        mockMvc.perform(post("/api/v1/guest/payments/confirm")
+                        .header("X-Guest-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("orderNo", orderNo, "paymentKey", "pk_guest_1"))))
+                .andExpect(status().isOk());
+        assertThat(statusOf(orderNo)).isEqualTo("PAID");
+    }
+
+    @Test
+    @DisplayName("비회원 — 인증 없이는 아무것도 열리지 않는다. 회원 토큰도 비회원 토큰 자리에서 통하지 않는다")
+    void guestNeedsVerification() throws Exception {
+        mockMvc.perform(get("/api/v1/guest/orders"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/guest/orders").header("X-Guest-Token", accessToken))
+                .andExpect(status().isUnauthorized());
+
+        // 반대로 비회원 토큰은 회원 API 를 열지 못한다.
+        String token = guestToken(GUEST_PHONE);
+        mockMvc.perform(get("/api/v1/orders").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+
+        // 틀린 인증번호로는 토큰이 나오지 않는다.
+        sendGuestCode("01055550009");
+        mockMvc.perform(post("/api/v1/guest/verification/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("phone", "01055550009", "code", "000000".equals(sms.lastCode())
+                                        ? "111111" : "000000"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("비회원 — 남의 주문은 404 다. 다른 번호의 비회원 주문도, 같은 번호를 쓰는 회원의 주문도")
+    void guestCannotOpenOthersOrders() throws Exception {
+        String mine = guestToken(GUEST_PHONE);
+        String orderNo = read(guestOrder(mine, optionId, 1, "EASY_PAY")).get("orderNo").asText();
+
+        String other = guestToken("01055550002");
+        mockMvc.perform(get("/api/v1/guest/orders/" + orderNo).header("X-Guest-Token", other))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/guest/orders/" + orderNo + "/cancel").header("X-Guest-Token", other))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/guest/payments/" + orderNo + "/ready").header("X-Guest-Token", other))
+                .andExpect(status().isNotFound());
+
+        // 회원(휴대폰 01012345678)의 주문 — 같은 번호로 문자 인증을 받아도 열리지 않는다.
+        addToCart(optionId, 1);
+        String memberOrderNo = read(createOrder()).get("orderNo").asText();
+        String sameNumber = guestToken("01012345678");
+        mockMvc.perform(get("/api/v1/guest/orders/" + memberOrderNo).header("X-Guest-Token", sameNumber))
+                .andExpect(status().isNotFound());
+        assertThat(read(mockMvc.perform(get("/api/v1/guest/orders")
+                .header("X-Guest-Token", sameNumber)).andReturn()).get("totalElements").asInt())
+                .isZero();
+
+        // 그리고 회원은 비회원 주문을 자기 것으로 열 수 없다.
+        mockMvc.perform(get("/api/v1/orders/" + orderNo).header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("비회원 — 결제 전에는 스스로 취소할 수 있고 재고가 돌아온다")
+    void guestCancelsBeforePayment() throws Exception {
+        String token = guestToken(GUEST_PHONE);
+        String orderNo = read(guestOrder(token, optionId, 3, "EASY_PAY")).get("orderNo").asText();
+        assertThat(stockOf(optionId)).isEqualTo(7);
+
+        mockMvc.perform(post("/api/v1/guest/orders/" + orderNo + "/cancel").header("X-Guest-Token", token))
+                .andExpect(status().isOk());
+
+        assertThat(statusOf(orderNo)).isEqualTo("CANCELLED");
+        assertThat(stockOf(optionId)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("비회원 — 무통장입금으로 주문할 수 있고, 결제하지 않은 주문은 번호당 3건까지다")
+    void guestBankTransferAndPendingCap() throws Exception {
+        seedBankAccount();
+        String token = guestToken(GUEST_PHONE);
+
+        for (int i = 0; i < 3; i++) {
+            JsonNode order = read(guestOrder(token, optionId, 1, "BANK_TRANSFER"));
+            assertThat(order.get("paymentMethod").asText()).isEqualTo("BANK_TRANSFER");
+            assertThat(order.get("payable").asBoolean()).isFalse();
+        }
+        // 넷째는 받지 않는다 — 재고를 묶어 두는 것을 막는다. 재고도 줄지 않는다.
+        assertThat(guestOrder(token, optionId, 1, "BANK_TRANSFER").getResponse().getStatus()).isEqualTo(409);
+        assertThat(stockOf(optionId)).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("비회원 — 숨긴 상품은 주문할 수 없고, 동의가 빠지면 주문이 만들어지지 않는다")
+    void guestOrderIsValidated() throws Exception {
+        String token = guestToken(GUEST_PHONE);
+
+        long hidden = seedProduct("GOLD_18K", "FIXED", "500000");
+        jdbc.update("UPDATE products SET status = 'HIDDEN' WHERE id = ?", productIdOf(hidden));
+        assertThat(guestOrder(token, hidden, 1, "EASY_PAY").getResponse().getStatus()).isEqualTo(409);
+
+        Map<String, Object> body = guestOrderBody(optionId, 1, "EASY_PAY");
+        body.put("privacyConsent", false);
+        mockMvc.perform(post("/api/v1/guest/orders")
+                        .header("X-Guest-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest());
+        assertThat(count("orders")).isZero();
+    }
+
+    private void sendGuestCode(String phone) throws Exception {
+        mockMvc.perform(post("/api/v1/guest/verification/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("phone", phone))))
+                .andExpect(status().isNoContent());
+    }
+
+    /** 문자 인증을 지나 비회원 토큰을 받는다. */
+    private String guestToken(String phone) throws Exception {
+        sendGuestCode(phone);
+        MvcResult result = mockMvc.perform(post("/api/v1/guest/verification/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("phone", phone, "code", sms.lastCode()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return read(result).get("token").asText();
+    }
+
+    private Map<String, Object> guestOrderBody(long option, int quantity, String paymentMethod) {
+        Map<String, Object> shipping = new java.util.HashMap<>(Map.of(
+                "receiverName", "받는이",
+                "receiverPhone", "010-9999-0000",
+                "zipcode", "03187",
+                "address1", "서울특별시 종로구 돈화문로 00",
+                "withdrawalConsent", true,
+                "refundPolicyId", currentRefundPolicyId(),
+                "paymentMethod", paymentMethod));
+        if ("BANK_TRANSFER".equals(paymentMethod)) {
+            shipping.put("depositorName", "주문이");
+        }
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("ordererName", "주문이");
+        // 화면이 다른 번호를 끼워 보내도 쓰이지 않는다 — 이 칸은 요청에 없다.
+        body.put("ordererPhone", "01000000000");
+        body.put("items", java.util.List.of(Map.of(
+                "productId", productIdOf(option), "optionId", option, "quantity", quantity)));
+        body.put("termsConsent", true);
+        body.put("privacyConsent", true);
+        body.put("order", shipping);
+        return body;
+    }
+
+    private MvcResult guestOrder(String token, long option, int quantity, String paymentMethod)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/guest/orders")
+                        .header("X-Guest-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                guestOrderBody(option, quantity, paymentMethod))))
+                .andReturn();
     }
 
     private JsonNode read(MvcResult result) throws Exception {

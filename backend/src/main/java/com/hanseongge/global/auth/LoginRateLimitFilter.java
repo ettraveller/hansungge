@@ -66,7 +66,10 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
             "/api/v1/auth/signup/social",
             "/api/v1/me/identity/start",
             "/api/v1/me/email/code",
-            "/api/v1/me/password");
+            "/api/v1/me/password",
+            // 비회원 주문의 문자 인증. 번호를 바꿔 가며 문자를 뿌리거나 인증번호를 맞혀 보는 길.
+            "/api/v1/guest/verification/send",
+            "/api/v1/guest/verification/confirm");
 
     private final Set<String> guardedPaths;
     private final int permitsPerMinute;

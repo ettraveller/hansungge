@@ -158,6 +158,13 @@ public class SecurityConfig {
                         // 본문을 믿지 않고 paymentKey 로 토스에 되물어 확인하므로 거짓 알림으로는
                         // 아무것도 바뀌지 않는다.
                         .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook/**").permitAll()
+                        // 비회원 장바구니 미리보기. 쿠키에 담아 둔 상품·옵션·수량을 받아 금액을
+                        // 계산해 줄 뿐 아무것도 저장하지 않는다. 손님에게 보이는 상품만 답한다.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/cart/guest-preview").permitAll()
+                        // 비회원 주문. 회원 로그인이 있을 수 없는 자리라 여기서는 열어 두고,
+                        // 문자 인증으로 받은 토큰(X-Guest-Token)을 컨트롤러가 요구한다.
+                        // 그 토큰으로 열리는 것은 그 번호의 비회원 주문뿐이다.
+                        .requestMatchers("/api/v1/guest/**").permitAll()
                         // --- 문서 / 상태 (prod 에서는 SwaggerConfig 자체가 비활성) ---
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/api-docs/**").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
@@ -205,7 +212,8 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(appProperties.cors().allowedOrigins());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With",
+                "X-Guest-Token"));
         config.setExposedHeaders(List.of("Location"));
         config.setAllowCredentials(true);   // Refresh 토큰 쿠키(STEP 6) 대비
         config.setMaxAge(3600L);

@@ -523,4 +523,120 @@ class CartIntegrationTest extends EmbeddedPostgresSupport {
                     .andExpect(jsonPath("$.count").value(1));
         }
     }
+
+    // =================================================================
+    // 비회원 장바구니 미리보기
+    // =================================================================
+
+    @Nested
+    @DisplayName("비회원 장바구니 미리보기")
+    class GuestPreview {
+
+        private MvcResult preview(Object body) throws Exception {
+            return mockMvc.perform(post("/api/v1/cart/guest-preview")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(body)))
+                    .andReturn();
+        }
+
+        @Test
+        @DisplayName("로그인 없이 열리고, 금액은 서버가 계산하며 아무것도 저장하지 않는다")
+        void pricedWithoutLogin() throws Exception {
+            MvcResult result = preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", productId, "optionId", optionId, "quantity", 2))));
+
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            JsonNode cart = read(result);
+            assertThat(cart.get("itemCount").asInt()).isEqualTo(1);
+            JsonNode line = cart.get("items").get(0);
+            assertThat(money(line, "unitPrice")).isEqualByComparingTo("601300");
+            assertThat(money(line, "lineAmount")).isEqualByComparingTo("1202600");
+            assertThat(money(cart, "subtotal")).isEqualByComparingTo("1202600");
+            assertThat(line.get("orderable").asBoolean()).isTrue();
+
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM cart_items", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM carts", Integer.class)).isZero();
+        }
+
+        @Test
+        @DisplayName("옵션을 비운 줄은 기본 옵션이고, 같은 옵션 두 줄은 한 줄로 합친다")
+        void mergesSameOption() throws Exception {
+            JsonNode cart = read(preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", productId, "quantity", 1),
+                    Map.of("productId", productId, "optionId", optionId, "quantity", 2)))));
+
+            assertThat(cart.get("itemCount").asInt()).isEqualTo(1);
+            assertThat(cart.get("items").get(0).get("optionId").asLong()).isEqualTo(optionId);
+            assertThat(cart.get("items").get(0).get("quantity").asInt()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("숨긴 상품·없는 상품·남의 옵션은 줄째 빠진다 — 이름이 새지 않는다")
+        void hiddenProductsAreDropped() throws Exception {
+            long hidden = insertProduct("숨긴 골드바", "MARKET_PLUS", "3.75", "50000");
+            long hiddenOption = insertOption(hidden, "3.75g", "3.75", 5);
+            jdbc.update("UPDATE products SET active = false WHERE id = ?", hidden);
+
+            MvcResult result = preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", hidden, "optionId", hiddenOption, "quantity", 1),
+                    Map.of("productId", 987654321L, "quantity", 1),
+                    Map.of("productId", productId, "optionId", hiddenOption, "quantity", 1),
+                    Map.of("productId", productId, "optionId", optionId, "quantity", 1))));
+
+            assertThat(result.getResponse().getContentAsString()).doesNotContain("숨긴 골드바");
+            JsonNode cart = read(result);
+            assertThat(cart.get("itemCount").asInt()).isEqualTo(1);
+            assertThat(cart.get("items").get(0).get("productId").asLong()).isEqualTo(productId);
+        }
+
+        @Test
+        @DisplayName("재고보다 많이 담긴 줄은 주문 불가로 표시되고 합계에서 빠진다")
+        void stockShortageIsFlagged() throws Exception {
+            JsonNode cart = read(preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", productId, "optionId", optionId, "quantity", 11)))));
+
+            JsonNode line = cart.get("items").get(0);
+            assertThat(line.get("orderable").asBoolean()).isFalse();
+            assertThat(line.get("stockShortage").asBoolean()).isTrue();
+            assertThat(money(cart, "subtotal")).isEqualByComparingTo("0");
+            assertThat(cart.get("orderable").asBoolean()).isFalse();
+        }
+
+        @Test
+        @DisplayName("시세를 확인할 수 없으면 금액이 비고 0 이 되지 않는다")
+        void inquiryHasNoPrice() throws Exception {
+            closeCurrentPrice();
+
+            JsonNode line = read(preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", productId, "optionId", optionId, "quantity", 1)))))
+                    .get("items").get(0);
+
+            assertThat(line.hasNonNull("unitPrice")).isFalse();
+            assertThat(line.get("orderable").asBoolean()).isFalse();
+        }
+
+        @Test
+        @DisplayName("줄 수·수량 상한을 넘으면 거절한다")
+        void limits() throws Exception {
+            java.util.List<Map<String, Object>> many = new java.util.ArrayList<>();
+            for (int i = 0; i < 21; i++) {
+                many.add(Map.of("productId", productId, "quantity", 1));
+            }
+            assertThat(preview(Map.of("items", many)).getResponse().getStatus()).isEqualTo(400);
+
+            assertThat(preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", productId, "quantity", 100)))).getResponse().getStatus())
+                    .isEqualTo(400);
+            assertThat(preview(Map.of("items", java.util.List.of(
+                    Map.of("productId", productId, "quantity", 0)))).getResponse().getStatus())
+                    .isEqualTo(400);
+        }
+
+        @Test
+        @DisplayName("빈 목록은 빈 장바구니다")
+        void empty() throws Exception {
+            JsonNode cart = read(preview(Map.of("items", java.util.List.of())));
+            assertThat(cart.get("itemCount").asInt()).isZero();
+        }
+    }
 }

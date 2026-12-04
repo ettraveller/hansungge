@@ -511,3 +511,29 @@ a.order:hover {
   color: var(--gray);
   line-height: 1.65;
 }
+
+/* ---------- 비회원 장바구니 ---------- */
+
+/* 「주문하기」 아래. 왜 로그인으로 가는지와, 담아 둔 것이 사라지지 않는다는 것을 알린다. */
+.guestNote {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--light-gray);
+  font-size: 12px;
+  color: var(--ink-600);
+  line-height: 1.65;
+}
+
+.guestNote a,
+.guestHint a {
+  color: var(--gold-deep);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.guestHint {
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--gray);
+}

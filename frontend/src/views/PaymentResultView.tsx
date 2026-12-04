@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Notice } from '@/components/auth/Notice';
 import { failPayment } from '@/api/order';
 import { useConfirmPayment } from '@/hooks/useOrder';
+import { useOrderPaths } from '@/hooks/useOrderPaths';
+import { useGuestCartStore } from '@/stores/useGuestCartStore';
 import { ApiError } from '@/types/api';
 import type { Order } from '@/types/order';
 import { formatKrw } from '@/utils/format';
@@ -29,20 +31,31 @@ export function PaymentSuccessView() {
   const paymentKey = params.get('paymentKey');
 
   const confirm = useConfirmPayment();
+  const paths = useOrderPaths();
+  const removeOrderedFromGuestCart = useGuestCartStore((s) => s.removeOrdered);
   const [order, setOrder] = useState<Order | null>(null);
   const called = useRef(false);
 
   useEffect(() => {
     if (called.current || !orderNo || !paymentKey) return;
     called.current = true;
-    confirm.mutate({ orderNo, paymentKey }, { onSuccess: setOrder });
-  }, [orderNo, paymentKey, confirm]);
+    confirm.mutate(
+      { orderNo, paymentKey },
+      {
+        onSuccess: (paid) => {
+          setOrder(paid);
+          // 회원의 장바구니는 서버가 비운다. 비회원의 것은 브라우저에 있어 여기서 뺀다.
+          if (paid.guest) removeOrderedFromGuestCart(paid.items);
+        },
+      },
+    );
+  }, [orderNo, paymentKey, confirm, removeOrderedFromGuestCart]);
 
   if (!orderNo || !paymentKey) {
     return (
       <div className={styles.empty}>
         <p>결제 정보가 올바르지 않습니다.</p>
-        <Link className={styles.emptyLink} href="/mypage/orders">
+        <Link className={styles.emptyLink} href={paths.list}>
           주문 내역으로
         </Link>
       </div>
@@ -72,7 +85,7 @@ export function PaymentSuccessView() {
             {orderNo} 로 문의해 주세요.
           </strong>
         </Notice>
-        <Link className={styles.emptyLink} href={`/mypage/orders/${orderNo}`}>
+        <Link className={styles.emptyLink} href={paths.detail(orderNo)}>
           주문 상세 보기
         </Link>
       </div>
@@ -93,7 +106,7 @@ export function PaymentSuccessView() {
       </Notice>
 
       <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
-        <Link className={styles.emptyLink} href={`/mypage/orders/${order?.orderNo}`}>
+        <Link className={styles.emptyLink} href={paths.detail(order?.orderNo)}>
           주문 상세
         </Link>
         <Link className={styles.emptyLink} href="/shop">
@@ -116,6 +129,7 @@ export function PaymentFailView() {
   const message = params.get('message');
   const code = params.get('code');
   const reported = useRef(false);
+  const paths = useOrderPaths();
 
   useEffect(() => {
     if (reported.current || !orderNo) return;
@@ -138,7 +152,7 @@ export function PaymentFailView() {
             다시 결제하기
           </Link>
         )}
-        <Link className={styles.emptyLink} href="/mypage/orders">
+        <Link className={styles.emptyLink} href={paths.list}>
           주문 내역으로
         </Link>
       </div>

@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 화면 꾸미기 — 메인 구역의 차례·제목과 구역별 색.
+ * 화면 꾸미기 — 메인 구역의 차례·제목과 구역별 색, 맨 위 배너 자리의 크기.
  *
  * <h2>한 덩어리(JSON)로 둔다</h2>
  * 구역 차례는 묶음으로만 뜻이 있다. 칸마다 따로 저장하면 차례를 바꾸는 도중의
@@ -57,6 +57,15 @@ public class SiteDesignService {
 
     static final int MAX_TITLE = 40;
     static final int MAX_DESC = 80;
+
+    /** 배너 높이(px)의 기본값과 범위. 화면(siteDesign.ts)이 같은 숫자를 쓴다. */
+    static final int HERO_HEIGHT = 460;
+    static final int HERO_HEIGHT_MIN = 280;
+    static final int HERO_HEIGHT_MAX = 640;
+    static final int HERO_MOBILE_HEIGHT = 200;
+    static final int HERO_MOBILE_HEIGHT_MIN = 140;
+    static final int HERO_MOBILE_HEIGHT_MAX = 360;
+    static final int HERO_STEP = 20;
 
     private static final Pattern HEX = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
@@ -115,7 +124,32 @@ public class SiteDesignService {
             String value = raw == null || raw.colors() == null ? null : raw.colors().get(key);
             colors.put(key, hexOrBlank(value));
         }
-        return new SiteDesign(List.copyOf(sections), colors);
+        return new SiteDesign(List.copyOf(sections), colors, hero(raw == null ? null : raw.hero()));
+    }
+
+    /**
+     * 배너 자리. 빠진 값은 기본값으로, 벗어난 값은 범위 안으로, 어중간한 값은 눈금에 맞춘다.
+     *
+     * <p>높이는 손님 화면의 {@code style} 에 숫자로 들어간다. 0 이면 배너가 사라지고
+     * 터무니없이 크면 첫 화면을 통째로 먹는다 — 그래서 범위를 여기서 정한다.
+     */
+    private static SiteDesign.Hero hero(SiteDesign.Hero raw) {
+        if (raw == null) {
+            return new SiteDesign.Hero(true, HERO_HEIGHT, HERO_MOBILE_HEIGHT);
+        }
+        return new SiteDesign.Hero(
+                raw.withPrice() == null || raw.withPrice(),
+                height(raw.height(), HERO_HEIGHT, HERO_HEIGHT_MIN, HERO_HEIGHT_MAX),
+                height(raw.mobileHeight(), HERO_MOBILE_HEIGHT, HERO_MOBILE_HEIGHT_MIN, HERO_MOBILE_HEIGHT_MAX));
+    }
+
+    private static int height(Integer value, int fallback, int min, int max) {
+        if (value == null) {
+            return fallback;
+        }
+        int clamped = Math.max(min, Math.min(max, value));
+        // 눈금(20px)에 맞춘다. 범위의 양 끝이 눈금 위에 있어 맞춘 뒤에도 범위 안이다.
+        return Math.round(clamped / (float) HERO_STEP) * HERO_STEP;
     }
 
     private static String clip(String value, int max) {
